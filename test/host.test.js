@@ -1,0 +1,101 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const core = require('burrow-core');
+const { createHost, DEFAULTS, newer } = require('../src/host');
+const { createSpell } = require('../src/host/spell');
+const { fromBook } = require('../src/engine/manuscript');
+
+function setup(over = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bwh-')), picks = {};
+  const config = core.createConfig({ dir, defaults: DEFAULTS, cipher: core.plainCipher, allowPlain: true }); config.init();
+  const store = core.createStore({ dir }); store.init();
+  const shown = [];
+  const host = createHost({ config, store, version: '0.1.0', documents: dir, pick: { open: async () => picks.open, save: async (o) => { picks.asked = o; return picks.save; }, folder: async () => picks.folder }, pdf: async (book) => Buffer.from(`PDF ${book.title}`), show: (f) => shown.push(f), http: async () => ({}), paper: 'letter', ...over });
+  return { dir, host, picks, config, shown };
+}
+
+test('a book goes from first page to Word file and back', async () => {
+  const { dir, host, picks } = setup();
+  const { id } = await host.invoke('create', { title: 'Mine', author: 'Me', color: '#a3293d' });
+  const { book } = await host.invoke('open', { id }), sid = book.chapters[0].scenes[0].id;
+  await host.invoke('saveScene', { id, sid, md: 'Hello *you*.\n' });
+  picks.save = path.join(dir, 'out.docx');
+  assert.equal((await host.invoke('export', { id, format: 'word', look: 'ms', skip: [] })).file, 'out.docx');
+  assert.equal(picks.asked.name, 'Mine.docx');
+  picks.open = picks.save;
+  const r = await host.invoke('import');
+  const again = await host.invoke('open', { id: r.id });
+  assert.equal(again.book.title, 'Mine'); assert.equal(again.book.author, 'Me'); assert.deepEqual(Object.values(again.texts), ['Hello *you*.\n']);
+});
+test('a file with no title takes its own name', async () => {
+  const { dir, host, picks } = setup();
+  picks.open = path.join(dir, 'My draft.md'); fs.writeFileSync(picks.open, 'Just text.');
+  assert.equal((await host.invoke('import')).id, 'My draft');
+});
+test('cancelling a file window does nothing', async () => {
+  const { host } = setup();
+  assert.deepEqual(await host.invoke('import'), { cancelled: true });
+  const { id } = await host.invoke('create', { title: 'A' }); await host.invoke('open', { id });
+  assert.deepEqual(await host.invoke('export', { id, format: 'pdf', skip: [] }), { cancelled: true });
+});
+test('PDF and Markdown export, leaving out unticked chapters', async () => {
+  const { dir, host, picks } = setup();
+  const { id } = await host.invoke('sample'); const { book } = await host.invoke('open', { id });
+  picks.save = path.join(dir, 'x.md'); await host.invoke('export', { id, format: 'md', skip: [book.chapters[0].id] });
+  const md = fs.readFileSync(picks.save, 'utf8');
+  assert.match(md, /## Main Street/); assert.doesNotMatch(md, /The steeple/);
+  picks.save = path.join(dir, 'x.pdf'); await host.invoke('export', { id, format: 'pdf', skip: [] });
+  assert.equal(fs.readFileSync(picks.save, 'utf8'), 'PDF Low Water');
+});
+test('exporting into the book’s own folder of scenes is refused', async () => {
+  const { host, picks } = setup();
+  const { id } = await host.invoke('sample'); await host.invoke('open', { id });
+  picks.save = path.join(host.books.dirOf(id), 'scenes', 'x.md');
+  await assert.rejects(host.invoke('export', { id, format: 'md', skip: [] }), /somewhere else/);
+});
+test('the window can only call the operations that exist', async () => {
+  const { host } = setup();
+  for (const n of ['nope', 'constructor', '__proto__', 'toString']) await assert.rejects(host.invoke(n, {}), /Unknown/);
+});
+test('settings keep only what is known and valid', async () => {
+  const { host, config } = setup();
+  await host.invoke('settings', { theme: 'dark', size: 900, font: 'evil; url(x)', updates: false, folder: 'C:/Windows', junk: 1, words: ['Harrow', 5, 'June'] });
+  const c = config.get();
+  assert.deepEqual([c.theme, c.size, c.font, c.updates, c.folder, c.junk, c.words], ['dark', 30, 'Literata', false, '', undefined, ['Harrow', 'June']]);
+});
+test('changing the books folder closes open books and looks in the new place', async () => {
+  const { dir, host, picks } = setup();
+  const { id } = await host.invoke('create', { title: 'A' }); await host.invoke('open', { id });
+  picks.folder = path.join(dir, 'elsewhere'); fs.mkdirSync(picks.folder);
+  assert.equal((await host.invoke('pickFolder')).books.length, 0); assert.deepEqual(host.books.openIds(), []);
+});
+test('newer versions are recognised', () => {
+  assert.ok(newer('v0.2.0', '0.1.9')); assert.ok(newer('0.10.0', '0.9.0')); assert.ok(!newer('0.1.0', '0.1.0')); assert.ok(!newer('junk', '0.1.0')); assert.ok(!newer(undefined, '0.1.0'));
+});
+test('the update check says what is new, and only links to our own releases', async () => {
+  const { host } = setup({ http: async () => ({ tag_name: 'v0.2.0', html_url: 'https://evil.example/' }) });
+  assert.deepEqual(await host.invoke('checkUpdate'), { latest: '0.2.0' });
+  const off = setup({ http: async () => { throw Object.assign(new Error('HTTP 404'), { status: 404 }); } }).host;
+  assert.deepEqual(await off.invoke('checkUpdate'), { latest: null });
+  await assert.rejects(setup({ http: async () => { throw new Error('fetch failed'); } }).host.invoke('checkUpdate'), /reach GitHub/);
+});
+test('the automatic update check respects the setting and runs once a day', async () => {
+  let calls = 0; const s = setup({ http: async () => { calls++; return { tag_name: 'v0.1.0' }; } });
+  await s.host.dailyCheck(); await s.host.dailyCheck(); assert.equal(calls, 1);
+  const t = setup({ http: async () => { calls++; return {}; } }); await t.host.invoke('settings', { updates: false }); await t.host.dailyCheck(); assert.equal(calls, 1);
+});
+test('spelling works offline, with curly apostrophes and the writer’s own words', () => {
+  let words = []; const sp = createSpell(() => words);
+  assert.deepEqual(sp.wrong(['house', 'huose', 'don’t', 'Harroway', '1961', 'June’s', 'NASA']), ['huose', 'Harroway']);
+  words = ['Harroway']; assert.deepEqual(sp.wrong(['Harroway', 'Harroway’s']), []);
+  assert.ok(sp.suggest('huose').includes('house')); assert.ok(sp.suggest('dont').some(w => w === 'don’t'));
+});
+test('a book is put together in order, without unticked chapters', () => {
+  const book = { title: 'T', author: 'A', chapters: [{ id: 'aaaaaa', title: 'One', scenes: [{ id: 's1' }, { id: 's2' }] }, { id: 'bbbbbb', title: 'Two', scenes: [{ id: 's3' }] }] };
+  const d = fromBook(book, { s1: 'x', s2: '', s3: 'y' }, ['bbbbbb']);
+  assert.deepEqual(d.chapters.map(c => [c.title, c.scenes.length]), [['One', 2]]);
+});

@@ -31,14 +31,18 @@
     return { title, author, chapters: chapters.filter(c => c.title !== 'Opening' || c.scenes[0].length) };
   }
 
+  // A book from disk ({ chapters: [{ id, scenes: [{ id }] }] } plus the text of each scene) as one of ours.
+  const fromBook = (book, texts, skip = []) => ({ title: book.title, author: book.author, chapters: book.chapters.filter(c => !skip.includes(c.id))
+    .map(c => ({ title: c.title, scenes: c.scenes.map(s => md.parse(texts[s.id])) })) });
+
   const head = (level, t) => ({ type: 'h', level, runs: [{ t }] });
   const toMarkdown = (book) => md.serialize([head(1, book.title), ...book.chapters.flatMap(c => [head(2, c.title),
     ...c.scenes.filter(s => s.length).flatMap((s, k) => [...(k ? [{ type: 'break' }] : []), ...s.map(b => (b.type === 'h' ? { ...b, level: 3 } : b))])])]);
 
   const esc = (s) => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const inline = (runs) => runs.map(r => { let h = esc(r.t).replace(/\n/g, '<br>'); if (r.i) h = `<em>${h}</em>`; if (r.b) h = `<strong>${h}</strong>`; return h; }).join('');
-  const BRK = '<p class="brk">* * *</p>';
-  const sceneHtml = (s) => s.map(b => (b.type === 'break' ? BRK : b.type === 'h' ? `<h3>${inline(b.runs)}</h3>` : `<p>${inline(b.runs) || '<br>'}</p>`)).join('');
-  const toHtml = (book) => book.chapters.map(c => `<section><h2>${esc(c.title)}</h2>${c.scenes.filter(s => s.length).map(sceneHtml).join(BRK)}</section>`).join('');
-  return { split, toMarkdown, toHtml, esc };
+  const brk = (mark) => `<p class="brk">${mark}</p>`;
+  const sceneHtml = (s, mark) => s.map(b => (b.type === 'break' ? brk(mark) : b.type === 'h' ? `<h3>${inline(b.runs)}</h3>` : `<p>${inline(b.runs) || '<br>'}</p>`)).join('');
+  const toHtml = (book, mark = '* * *') => book.chapters.map(c => `<section><h2>${esc(c.title)}</h2>${c.scenes.filter(s => s.length).map(s => sceneHtml(s, mark)).join(brk(mark))}</section>`).join('');
+  return { split, fromBook, toMarkdown, toHtml, esc };
 }));

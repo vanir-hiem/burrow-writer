@@ -1,0 +1,29 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix: { os: [ubuntu-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # burrow-core is a public GitHub dependency (package-lock pins the commit); fetch it over HTTPS, no key needed.
+      - name: Install
+        run: |
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Tests
+        run: npm test
+      - name: Every JavaScript file parses
+        run: git ls-files '*.js' | grep -v '^tools/prosemirror/' | while read -r f; do node --check "$f" || exit 1; done
+      - name: No personal details
+        run: |
+          if git grep -I -n -i -E '@gmail\.com|duckdns\.org|192\.168\.[0-9]+\.[0-9]+|C:.Users.[a-z]+' -- ':!.github/workflows/ci.yml'; then exit 1; fi
+      - name: No AI and no web calls but the version check
+        run: |
+          if git grep -I -n -i -E 'openai|anthropic|api\.[a-z]+\.ai|XMLHttpRequest|WebSocket|sendBeacon|\bfetch\(' -- src ':!src/engine/vendor'; then exit 1; fi

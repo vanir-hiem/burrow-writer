@@ -1,0 +1,25 @@
+# Burrow Writer
+
+Novel-writing app (Electron 33, plain JS, no build step for `src/`). Part of the Burrow Suite.
+Public repo: never add personal details (names, addresses, emails, folder paths, hostnames).
+
+- Run: `npm install`, `npm start`. `BURROW_USER_DATA=<folder>` and `BURROW_DOCUMENTS=<folder>` use throwaway folders. Never test on real books.
+- Check: `npm test`, then `node tools/e2e/run.js [screenshot folder]`, which drives the real app (Windows, under a minute).
+- Installer: `tools/release/build-installer.sh`; releases are built by the Release workflow from a `v*` tag.
+
+## Layout
+- `src/main.js`: window, menus, file pickers. `src/preload.js`: the only bridge to the screens. `src/pdf.js`: PDF printing.
+- `src/host/`: Node side, no Electron. `books.js` files on disk, `docx.js` and `zip.js` Word, `spell.js`, `index.js` everything the screens may ask for.
+- `src/engine/`: the screens. No Electron and no Node: they only use `window.host`, so Burrow Owner can host them later.
+  `markdown.js` and `manuscript.js` run on both sides. `ui.js` and `ui.css` know nothing about books and will move into Burrow UI.
+- `vendor/prosemirror.js` is generated: see `tools/prosemirror/README.md`.
+
+## Rules
+- Users never meet AI: no AI features, no MCP, no "smart" anything. Nothing they write leaves the computer. The daily version check is the only web call.
+- Never ships with, or depends on, Burrow Buddy.
+- Never lose writing: write through `put()` in `books.js`, never overwrite a file that changed outside, move to `trash/` instead of deleting, make a backup before restoring one.
+- The screens never send file paths; `books.js` checks every id.
+- `book.json` has a `format` number. Raise it, and convert old books, when its shape changes.
+- Gentle by design: no streaks, reminders or guilt. Plain words in every message, and say what to do next.
+- Any change to saving, backups, import or export needs a test.
+- Every session about this app is logged in the owner's Obsidian vault (automatic); decisions go on its project page there.

@@ -9,7 +9,6 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { atomic } = require('burrow-core');
-const markdown = require('../engine/markdown');
 
 const FORMAT = 1, ID = /^[a-z0-9]{6}$/, SCENE_FILE = /-([a-z0-9]{6})\.md$/, STALE = 2 * 60e3;
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -253,8 +252,9 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     return open(id, { force: true });
   }
 
-  const words = (id) => Object.values(mem(id).texts).reduce((n, t) => n + markdown.count(t), 0);
-  return { list, create, open, close, beat, saveScene, takeTheirs, saveBook, newScene, trash, untrash, snapshot, snapshots, backups, backup, restore, words, dirOf, openIds: () => [...opened.keys()] };
+  // The open book as last saved.
+  const read = (id) => { const m = mem(id); return { book: JSON.parse(m.index), texts: { ...m.texts } }; };
+  return { list, create, open, close, beat, saveScene, takeTheirs, saveBook, newScene, trash, untrash, snapshot, snapshots, backups, backup, restore, read, dirOf, openIds: () => [...opened.keys()] };
 }
 
 module.exports = { createBooks, safeName };

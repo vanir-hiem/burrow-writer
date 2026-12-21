@@ -1,0 +1,60 @@
+# Burrow Writer
+
+A free, open-source app for writing novels. It looks like a composition notebook, works offline, and keeps your book
+as ordinary files you can open with anything.
+
+**Built with AI coding tools. Contains no AI, and never sends your writing anywhere.**
+
+- **Chapters and scenes** you can drag into order, each with a note on what happens
+- **Saves as you type**, keeps older copies of the whole book, and takes snapshots of a scene before a big rewrite
+- **Word goals**: words a day, words in the book, and a date to finish by. No streaks and no nagging
+- **Spelling** checked on your computer, with your own dictionary for names
+- **Brings in** Word and Markdown files, turning headings into chapters and breaks into scenes
+- **Exports** to Word and PDF (standard manuscript, or like a printed book) and Markdown
+
+## Install
+
+Windows 10 or 11: download `Burrow-Writer-Setup-<version>.exe` from
+[Releases](https://github.com/vanir-hiem/burrow-writer/releases/latest) and run it. No admin rights needed.
+The installer isn't signed yet, so Windows may show a "Windows protected your PC" screen; choose **More info**, then
+**Run anyway**. Each release lists a SHA-256 checksum if you want to check your download first.
+
+A Mac version comes once the Windows one is finished.
+
+## Where your writing lives
+
+`Documents\Burrow Writer\<your book>\`
+
+| | |
+|---|---|
+| `scenes/` | Your writing, one Markdown file per scene |
+| `book.json` | The title, goals, and the order of chapters and scenes |
+| `snapshots/` | Snapshots you took |
+| `backups/` | Copies of the whole book: the last ten, and one a day for two weeks |
+| `trash/` | Deleted scenes |
+
+To share a book or move it to another computer, copy its folder. Uninstalling the app leaves your books alone.
+Backups sit beside the book, so they won't survive a lost laptop: copy the folder somewhere else now and then.
+
+## What goes over the internet
+
+One thing: once a day the app asks GitHub whether a newer version exists. Turn it off in Settings. There is no account,
+no analytics, and no sync.
+
+## Build it yourself
+
+Needs [Node.js](https://nodejs.org) 20 or newer.
+
+```
+npm install
+npm start
+npm test
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Part of the Burrow Suite, open-source apps for people who make things.
+
+## Licence
+
+[MIT](LICENSE). Uses [ProseMirror](https://prosemirror.net) (MIT), [nspell](https://github.com/wooorm/nspell) (MIT) with
+the [SCOWL](http://wordlist.aspell.net) English word list (MIT and BSD), [Electron](https://www.electronjs.org) (MIT),
+and the fonts Literata and Atkinson Hyperlegible (SIL Open Font License, texts in `src/engine/fonts`).

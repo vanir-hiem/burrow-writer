@@ -1,0 +1,145 @@
+'use strict';
+// End-to-end check of the real app: node tools/e2e/run.js [screenshot folder]
+// Each check starts its own copy on its own throwaway folders, a few at a time.
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { start, temp, wait } = require('./app');
+
+const shots = process.argv[2];
+const CTRL = 2, SHIFT = 8, ALT = 1;
+const read = (f) => fs.readFileSync(f, 'utf8');
+const book = (a) => path.join(a.books, fs.readdirSync(a.books)[0]);
+const scenes = (a) => { const d = path.join(book(a), 'scenes'); return fs.readdirSync(d).map(f => read(path.join(d, f))); };
+const list = (a) => JSON.parse(read(path.join(book(a), 'book.json')));
+const saved = (a) => a.until("document.querySelector('#stat .r')?.textContent==='Saved'");
+const text = (a) => a.js("document.querySelector('#ed .ProseMirror').innerText");
+const press = async (a, label) => { await a.until(`[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.includes(${JSON.stringify(label)}))`); await a.click('dialog[open] button', label); };
+const picks = (a, o) => fs.writeFileSync(path.join(a.dir, 'picks.json'), JSON.stringify(o));
+const newBook = async (a, title) => { await a.until("document.querySelector('#nt')"); await a.click('#nt'); await a.type(title); await a.click('#na'); await a.type('Ada Quill'); await a.click('[data-a=create]'); await a.until("document.querySelector('#ed .ProseMirror')"); };
+const sample = async (a) => { await a.until("document.querySelector('[data-a=sample]')"); await a.click('[data-a=sample]'); await a.until("document.querySelector('#ed p')"); };
+const shot = async (a, name) => { if (shots) { await wait(250); await a.shot(path.join(shots, `${name}.png`)); } };
+
+const checks = {
+  async 'a force-quit while typing loses at most a few seconds'(open) {
+    let a = await open(); await newBook(a, 'Crash');
+    const said = []; let at = 0;
+    for (const end = Date.now() + 9000; Date.now() < end; at++) { const w = `word${at} `; await a.type(w); said.push([Date.now(), w.trim()]); await wait(30); }
+    const killed = Date.now(); await a.kill();
+    const disk = scenes(a).join(''), last = said.filter(([, w]) => disk.includes(w)).at(-1);
+    assert.ok(last, 'something was saved'); const lost = killed - last[0]; assert.ok(lost < 4500, `lost ${lost} ms of typing`);
+    a = await open({ dir: a.dir }); await a.until("document.querySelector('[data-b]')"); await a.click('[data-b]'); await a.until("document.querySelector('#ed p')");
+    assert.ok((await text(a)).includes(last[1]), 'it is there after starting again');
+    return `lost ${(lost / 1000).toFixed(1)} s`;
+  },
+
+  async 'a new writer can start, format, and close the app right away'(open) {
+    const a = await open(); await newBook(a, 'First Try');
+    await a.click('#tip button', 'Skip');
+    await a.type('She said "go" -- and '); await a.key('i', CTRL); await a.type('ran'); await a.key('i', CTRL); await a.type('.\n***\nLater.');
+    assert.equal(await a.close(), true, 'closes');
+    assert.equal(scenes(a)[0], 'She said “go” — and *ran*.\n\n* * *\n\nLater.\n');
+    assert.equal(list(a).days[Object.keys(list(a).days)[0]], 6); assert.equal(list(a).chapters[0].scenes[0].stage, 1);
+  },
+
+  async 'scenes, chapters, undo, find, goals and snapshots'(open) {
+    const a = await open(); await sample(a); await a.size(1360, 860); if (await a.js("document.querySelector('#panel').hidden")) await a.click('[data-a=panel]');
+    const titles = () => a.js("[...document.querySelectorAll('#tree [data-s] span')].map(e=>e.textContent)");
+    // undo survives switching scenes and visiting Export
+    await a.click('#ed p'); await a.key('End', CTRL); await a.type(' Extra.'); await a.click('#tree [data-s]', 'Walking out'); await a.click('#tree [data-s]', 'Eleven'); await a.click('[data-a=export]'); await shot(a, 'export'); await a.click('[data-a=write]');
+    assert.match(await text(a), /Extra\.$/); await a.key('z', CTRL); assert.doesNotMatch(await text(a), /Extra/);
+    // reorder with the keyboard and by dragging
+    await a.js("document.querySelectorAll('#tree [data-s]')[1].focus()"); await a.key('ArrowDown', ALT);
+    assert.deepEqual((await titles()).slice(0, 3), ['Eleven feet down', 'What Gran won’t say', 'Walking out']); await saved(a); assert.equal(list(a).chapters[1].scenes[0].title, 'What Gran won’t say');
+    await a.js(`(()=>{const r=[...document.querySelectorAll('#tree [data-s]')],from=r[1],to=r[0],dt=new DataTransfer(),b=to.getBoundingClientRect(),f=(t,e)=>t.dispatchEvent(new DragEvent(e,{bubbles:true,cancelable:true,dataTransfer:dt,clientY:b.bottom-2}));f(from,'dragstart');f(to,'dragover');f(to,'drop');f(from,'dragend')})()`);
+    await a.until("document.querySelector('#stat .r').textContent==='Saved'"); assert.equal(list(a).chapters[0].scenes[1].title, 'What Gran won’t say');
+    // add, delete, undo delete
+    await a.key('n', CTRL | SHIFT); await a.until("document.activeElement.id==='stitle'"); await a.type('Brand new'); await a.key('Enter'); await a.type('Fresh words here.'); await saved(a);
+    assert.ok(fs.readdirSync(path.join(book(a), 'scenes')).some(f => f.startsWith('brand-new-')), 'the file is named after the scene');
+    await a.click('[data-a=deleteScene]'); await press(a, 'Delete scene'); await a.until("document.querySelector('#toast button')"); assert.ok(!(await titles()).includes('Brand new')); assert.equal(fs.readdirSync(path.join(book(a), 'trash')).length, 1);
+    await a.click('#toast button', 'Undo'); await a.until("[...document.querySelectorAll('#tree span')].some(e=>e.textContent==='Brand new')"); assert.match(await text(a), /Fresh words/);
+    await a.click('[data-a=addChapter]'); await press(a, 'Add chapter'); await saved(a); assert.equal(list(a).chapters.length, 4);
+    // find
+    await a.key('f', CTRL); await a.type('lamp'); assert.deepEqual(await titles(), ['The house with the lamp']); await a.click('#tree [data-s]'); assert.equal(await a.js("document.querySelectorAll('#ed .hit').length"), 1); await shot(a, 'find');
+    await a.click('#find'); await a.key('Escape'); assert.equal(await a.js("document.querySelectorAll('#ed .hit').length"), 0);
+    // goals
+    await a.click('[data-a=goals]'); await a.js("(()=>{const d=new Date(Date.now()+9*864e5).toISOString().slice(0,10),e=document.querySelector('#g3');e.value=d;e.dispatchEvent(new Event('input',{bubbles:true}))})()"); assert.match(await a.js("document.querySelector('#pace').textContent"), /write about \d+ words a day/); await shot(a, 'goals'); await press(a, 'Save goals');
+    // snapshot, change, compare, go back
+    await a.key('s', CTRL | SHIFT); await press(a, 'Take snapshot'); await a.until("document.querySelector('[data-compare]')"); await a.click('#ed'); await a.key('End', CTRL); await a.type(' CHANGED'); await a.click('[data-compare]'); await shot(a, 'compare'); await press(a, 'Go back to this snapshot');
+    await a.until("!document.querySelector('#ed').innerText.includes('CHANGED')"); await a.until("document.querySelectorAll('[data-compare]').length===2");
+    // settings: font, dark and light
+    await a.click('[data-a=settings]'); await a.js("document.querySelector('#s1').value='light';document.querySelector('#s2').value='Courier New'"); await shot(a, 'settings'); await press(a, 'Save settings'); await wait(200);
+    assert.match(await a.js("getComputedStyle(document.querySelector('#ed')).fontFamily"), /^"Courier New"/); await shot(a, 'light');
+    // back to a backup
+    await a.click('[data-a=saved]'); await a.until("document.querySelector('dialog[open] [data-v]')"); await shot(a, 'backups'); await a.js("[...document.querySelectorAll('dialog[open] [data-v]')].at(-1).click()"); await press(a, 'Go back'); await a.until("document.querySelectorAll('#tree [data-s]').length===7");
+    await a.size(700, 800); await shot(a, 'narrow'); return a;
+  },
+
+  async 'files changed outside, a book open twice, and a folder that vanishes'(open) {
+    const a = await open(); await newBook(a, 'Shared'); await a.type('mine'); await saved(a);
+    const f = path.join(book(a), 'scenes', fs.readdirSync(path.join(book(a), 'scenes'))[0]);
+    fs.writeFileSync(f, 'theirs\n'); await a.type(' more'); await a.until("document.querySelector('dialog[open]')"); await shot(a, 'conflict'); await press(a, 'Use the other version');
+    await a.until("document.querySelector('#ed').innerText.trim()==='theirs'"); assert.ok(fs.readdirSync(path.join(book(a), 'snapshots', fs.readdirSync(path.join(book(a), 'snapshots'))[0])).length >= 1);
+    await a.click('#ed'); await a.key('End', CTRL); await a.type(' ok'); await saved(a); assert.equal(read(f), 'theirs ok\n');
+    const b = await open({ dir: temp(), docs: path.join(a.dir, 'docs') }); await b.until("document.querySelector('[data-b]')"); await b.click('[data-b]'); await b.until("document.querySelector('dialog[open]')?.innerText.includes('open somewhere else')"); await press(b, 'Leave it closed');
+    const away = `${book(a)}-away`, here = book(a); fs.renameSync(here, away); await a.type(' offline'); await a.until("document.querySelector('#stat .bad')"); await shot(a, 'failed');
+    fs.renameSync(away, here); await a.until("!document.querySelector('#stat .bad')&&document.querySelector('#stat .r').textContent==='Saved'", 9000); assert.equal(read(f), 'theirs ok offline\n');
+    a.expected = /./; // the vanished folder is recorded as a problem on purpose
+  },
+
+  async 'export to Word, PDF and Markdown, and import, through the real file windows’ answers'(open) {
+    const a = await open(); await sample(a); const out = path.join(a.dir, 'out'); fs.mkdirSync(out);
+    for (const [k, ext] of [['word', 'docx'], ['pdf', 'pdf'], ['md', 'md']]) for (const look of k === 'md' ? ['ms'] : ['ms', 'book']) {
+      const file = path.join(out, `${look}.${ext}`); picks(a, { save: file });
+      if (!(await a.js("!!document.querySelector('#export')"))) await a.click('[data-a=export]');
+      await a.click(`[value=${k}]`); if (k !== 'md') await a.js(`(()=>{const e=document.querySelector('#look');e.value='${look}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+      await a.click('#export .btn'); for (let n = 0; n < 200 && !fs.existsSync(file); n++) await wait(50); await a.until("!document.querySelector('#export .btn').disabled", 15000);
+    }
+    assert.equal(fs.readFileSync(path.join(out, 'ms.pdf')).subarray(0, 5).toString(), '%PDF-'); assert.match(read(path.join(out, 'ms.md')), /^# Low Water\n\n## The steeple/);
+    if (shots) for (const f of fs.readdirSync(out)) fs.copyFileSync(path.join(out, f), path.join(shots, f));
+    await a.click('[data-a=books]'); await a.until("document.querySelector('[data-a=import]')"); picks(a, { open: path.join(out, 'ms.docx') }); await a.click('[data-a=import]'); await a.until("document.querySelector('#ed p')&&document.querySelector('#tree')");
+    assert.deepEqual(await a.js("[...document.querySelectorAll('#tree h3 span')].map(e=>e.textContent)"), ['The steeple', 'Main Street', 'High water']); assert.equal(await a.js("document.querySelector('#ed em').textContent"), 'top');
+    assert.equal(fs.readdirSync(a.books).length, 2);
+  },
+
+  async 'spelling marks a wrong word, suggests, and learns'(open) {
+    const a = await open(); await newBook(a, 'Spell'); await a.type('The huose of Harroway stood.'); await wait(1200);
+    const menuAt = async (word) => {
+      const [x, y] = await a.js(`(()=>{const w=document.createTreeWalker(document.querySelector('#ed'),4);let n;while(n=w.nextNode()){const k=n.data.indexOf(${JSON.stringify(word)});if(k>=0){const r=document.createRange();r.setStart(n,k+2);r.setEnd(n,k+3);const b=r.getBoundingClientRect();return[b.x,b.y+b.height/2]}}})()`);
+      const f = path.join(a.dir, 'menu.json'); fs.rmSync(f, { force: true });
+      for (const type of ['mousePressed', 'mouseReleased']) await a.send('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
+      for (let k = 0; k < 60 && !fs.existsSync(f); k++) await wait(50); return JSON.parse(read(f));
+    };
+    await shot(a, 'spelling');
+    assert.ok((await menuAt('huose')).includes('house')); const m = await menuAt('Harroway'); assert.ok(m.some(l => l?.startsWith('Add “Harroway”')), JSON.stringify(m));
+    picks(a, { menu: 'Add “' }); await menuAt('Harroway'); await wait(1500); picks(a, {}); assert.ok(!(await menuAt('Harroway')).some(l => l?.startsWith('Add')), 'learned');
+    picks(a, { menu: 'house' }); await menuAt('huose'); await a.until("document.querySelector('#ed').innerText.includes('The house of')");
+  },
+
+  async 'a 150,000 word book stays quick'(open) {
+    const dir = temp(), root = path.join(dir, 'docs', 'Burrow Writer', 'Big'); fs.mkdirSync(path.join(root, 'scenes'), { recursive: true });
+    const para = 'The mud had cracked into plates, and the plates held. June went first. She tested each one with her heel, the way you test ice, and Teo stepped where she had stepped, counting under his breath as they went on.', id = (n) => `aa${String(n).padStart(4, '0')}`;
+    const chapters = Array.from({ length: 50 }, (_, c) => ({ id: `cc${String(c).padStart(4, '0')}`, title: `Chapter ${c + 1}`, scenes: [0, 1].map(k => ({ id: id(c * 2 + k), title: `Scene ${c * 2 + k + 1}` })) }));
+    for (const s of chapters.flatMap(c => c.scenes)) fs.writeFileSync(path.join(root, 'scenes', `scene-${s.id}.md`), `${Array(38).fill(para).join('\n\n')}\n`);
+    fs.writeFileSync(path.join(root, 'book.json'), JSON.stringify({ format: 1, title: 'Big', chapters }));
+    const a = await open({ dir }); await a.until("document.querySelector('[data-b]')"); const t0 = Date.now(); await a.click('[data-b]'); await a.until("document.querySelector('#ed p')", 15000); const opened = Date.now() - t0;
+    await a.js("(()=>{window.gaps=[];let l=performance.now();(function f(n){gaps.push(n-l);l=n;requestAnimationFrame(f)})(l)})()"); await a.type('Quick brown words. '.repeat(8)); await wait(1200);
+    const worst = await a.js('Math.max(...gaps.slice(2))'); await a.js("document.querySelector('#find').focus()"); const t1 = Date.now(); await a.type('breath'); const find = Date.now() - t1; await saved(a);
+    const words = await a.js("document.querySelectorAll('#tree small').length"); assert.equal(words, 150);
+    assert.ok(opened < 5000 && worst < 250, `opened ${opened}, worst frame ${worst}`); return `opens in ${opened} ms, slowest frame while typing ${Math.round(worst)} ms, find ${find} ms`;
+  },
+};
+
+async function run(name) {
+  const made = []; const open = async (o = {}) => { const a = await start({ shell: true, ...o }); made.push(a); return a; };
+  try {
+    const r = await Promise.race([checks[name](open), wait(45e3).then(() => { throw new Error('Took longer than 45 s'); })]);
+    for (const a of made) { if (!a.expected) assert.deepEqual(a.errors, [], 'no errors in the window'); }
+    console.log(`ok    ${name}${typeof r === 'string' ? ` (${r})` : ''}`); return true;
+  } catch (e) { console.log(`FAIL  ${name}\n      ${e.stack.split('\n').slice(0, 6).join('\n      ')}`); if (shots && made.at(-1)) await made.at(-1).shot(path.join(shots, 'FAIL.png')).catch(() => {}); return false; } finally { for (const a of made) if (a.child.exitCode === null) a.child.kill(); }
+}
+(async () => {
+  const only = process.argv[3], todo = Object.keys(checks).filter(n => !only || n.includes(only)); let ok = true;
+  await Promise.all([1, 2, 3].map(async () => { while (todo.length) ok = await run(todo.shift()) && ok; }));
+  process.exit(ok ? 0 : 1);
+})();

@@ -1,0 +1,118 @@
+'use strict';
+// Everything the writing screens may ask for, as invoke(name, arg). No Electron in here: the app passes in its file
+// windows, PDF printer and so on, so another shell (Burrow Owner) can host the same screens.
+const fs = require('fs');
+const path = require('path');
+const { createBooks, safeName } = require('./books');
+const docx = require('./docx');
+const markdown = require('../engine/markdown');
+const manuscript = require('../engine/manuscript');
+
+const REPO = 'vanir-hiem/burrow-writer';
+const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Atkinson Hyperlegible', 'Courier New'];
+const DEFAULTS = { theme: 'system', font: FONTS[0], size: 19, spelling: true, updates: true, folder: '', words: [], window: null, tipsDone: false, author: '' };
+const FORMATS = { word: ['docx', 'Word document'], pdf: ['pdf', 'PDF'], md: ['md', 'Markdown'] };
+
+const newer = (a, b) => {
+  const x = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(a || ''), y = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(b || '');
+  if (!x || !y) return false;
+  for (let k = 1; k < 4; k++) if (+x[k] !== +y[k]) return +x[k] > +y[k];
+  return false;
+};
+
+function createHost({ config, store, errlog, version, documents, pick, pdf, show, http, paper }) {
+  const root = () => config.get().folder || path.join(documents, 'Burrow Writer');
+  const books = createBooks({ root });
+  const settings = () => { const { window, ...s } = config.get(); return { ...s, folder: root(), fonts: FONTS }; };
+  const shelf = () => ({ books: books.list(), settings: settings(), version, latest: newer(store.get('latest'), version) ? store.get('latest') : null });
+  const closeAll = () => books.openIds().forEach(id => books.close(id));
+
+  async function checkUpdate() {
+    let rel;
+    try { rel = await http(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } }); } catch (e) {
+      if (e.status !== 404) throw new Error('Couldn’t reach GitHub to check. Try again later.');
+      rel = {}; // nothing released yet
+    }
+    store.set('checkedAt', Date.now());
+    const latest = newer(rel.tag_name, version) ? rel.tag_name.replace(/^v/, '') : null;
+    store.set('latest', latest);
+    return { latest };
+  }
+  async function dailyCheck() {
+    if (!config.get().updates || Date.now() - store.get('checkedAt', 0) < 864e5) return null;
+    try { return await checkUpdate(); } catch { return null; } // being offline is normal, so it isn't noted as a problem
+  }
+
+  const ops = {
+    shelf, checkUpdate,
+    create: ({ title, author, color }) => { if (author) config.save({ author: String(author).slice(0, 300) }); return { id: books.create({ title, author, color }) }; },
+    sample: () => ({ id: books.create(require('./sample')) }),
+    open: ({ id, force }) => books.open(id, { force: force === true }),
+    close: ({ id }) => { books.close(id); return shelf(); },
+    saveScene: ({ id, sid, md, keepMine }) => { if (typeof md !== 'string') throw new Error('No text to save.'); return books.saveScene(id, sid, md, { keepMine: keepMine === true }); },
+    takeTheirs: ({ id, sid }) => ({ text: books.takeTheirs(id, sid) }),
+    saveBook: ({ id, book, keepMine }) => books.saveBook(id, book, { keepMine: keepMine === true }),
+    newScene: ({ id }) => books.newScene(id),
+    trash: ({ id, sid }) => books.trash(id, sid),
+    untrash: ({ id, sid }) => ({ text: books.untrash(id, sid) }),
+    snapshot: ({ id, sid, md, name }) => books.snapshot(id, sid, String(md), name),
+    snapshots: ({ id, sid }) => books.snapshots(id, sid),
+    backups: ({ id }) => ({ list: books.backups(id), folder: books.dirOf(id) }),
+    backup: ({ id }) => books.backup(id),
+    restore: ({ id, name }) => books.restore(id, name),
+    openFolder: ({ id }) => { show(books.dirOf(id)); return { ok: true }; },
+
+    async import() {
+      const file = await pick.open();
+      if (!file) return { cancelled: true };
+      const buf = fs.readFileSync(file), word = /\.docx?$/i.test(file) || buf.subarray(0, 2).toString() === 'PK';
+      const got = word ? docx.read(buf) : { blocks: markdown.parse(buf.toString('utf8')), left: [] };
+      const d = manuscript.split(got.blocks, got);
+      const id = books.create({ title: d.title || path.basename(file).replace(/\.\w+$/, ''), author: d.author,
+        chapters: d.chapters.map(c => ({ title: c.title, scenes: c.scenes.map(s => ({ title: '', text: markdown.serialize(s) })) })) });
+      return { id, left: got.left, chapters: d.chapters.length };
+    },
+    async export({ id, format, look, skip }) {
+      if (!Object.hasOwn(FORMATS, format)) throw new Error('Pick a file type first.');
+      const dir = books.dirOf(id), { book, texts } = books.read(id), d = manuscript.fromBook(book, texts, Array.isArray(skip) ? skip : []);
+      if (!d.chapters.length) throw new Error('Tick at least one chapter to export.');
+      const [ext, label] = FORMATS[format], lk = look === 'book' ? 'book' : 'ms';
+      const file = await pick.save({ name: `${safeName(book.title, 'Untitled novel')}.${ext}`, ext, label });
+      if (!file) return { cancelled: true };
+      if (!path.relative(dir, path.resolve(file)).startsWith('..') && path.parse(dir).root === path.parse(path.resolve(file)).root) throw new Error('That is the folder Burrow Writer keeps this book in. Pick somewhere else for the export.');
+      const data = format === 'word' ? docx.write(d, lk, { paper }) : format === 'pdf' ? await pdf(d, lk) : manuscript.toMarkdown(d);
+      try { fs.writeFileSync(file, data); } catch (e) {
+        throw new Error(['EBUSY', 'EPERM', 'EACCES'].includes(e.code) ? 'Couldn’t save there. If the file is open in another program, close it and try again.' : `Couldn’t save the file (${e.code || e.message}).`);
+      }
+      store.set('lastExport', file);
+      return { file: path.basename(file) };
+    },
+    showExport: () => { const f = store.get('lastExport'); if (f && fs.existsSync(f)) show(f); return { ok: true }; },
+
+    settings(p) {
+      const s = {};
+      if (['system', 'light', 'dark'].includes(p.theme)) s.theme = p.theme;
+      if (FONTS.includes(p.font)) s.font = p.font;
+      if (Number.isFinite(p.size)) s.size = Math.min(30, Math.max(14, Math.round(p.size)));
+      for (const k of ['spelling', 'updates', 'tipsDone']) if (typeof p[k] === 'boolean') s[k] = p[k];
+      if (Array.isArray(p.words)) s.words = [...new Set(p.words.filter(w => typeof w === 'string' && w.trim()).map(w => w.trim().slice(0, 60)))].slice(0, 5000);
+      config.save(s);
+      return settings();
+    },
+    async pickFolder() {
+      const dir = await pick.folder(root());
+      if (dir) { closeAll(); config.save({ folder: dir }); }
+      return shelf();
+    },
+    problems: () => (errlog ? errlog.list().slice(0, 30) : []),
+    clearProblems: () => (errlog ? errlog.clear() : { ok: true }),
+  };
+
+  async function invoke(name, arg) {
+    if (!Object.hasOwn(ops, name)) throw new Error('Unknown request.');
+    return ops[name](arg && typeof arg === 'object' ? arg : {});
+  }
+  return { invoke, books, dailyCheck, closeAll, settings, releases: `https://github.com/${REPO}/releases/latest` };
+}
+
+module.exports = { createHost, DEFAULTS, newer };

@@ -1,0 +1,23 @@
+{
+  "name": "burrow-writer",
+  "version": "0.1.0",
+  "description": "A free, open-source writing app for novels. Your books are ordinary files, it works offline, and there is no AI in it.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "author": "vanir-hiem",
+  "license": "MIT",
+  "dependencies": {
+    "burrow-core": "github:vanir-hiem/burrow-core#v1.1.0",
+    "dictionary-en": "4.0.0",
+    "nspell": "2.1.5"
+  },
+  "devDependencies": {
+    "electron": "33.4.11"
+  }
+}

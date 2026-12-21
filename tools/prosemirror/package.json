@@ -1,0 +1,18 @@
+{
+  "name": "burrow-writer-editor-bundle",
+  "private": true,
+  "description": "Builds src/engine/vendor/prosemirror.js. See README.md.",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --minify --format=iife --global-name=PM --legal-comments=eof --outfile=../../src/engine/vendor/prosemirror.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "prosemirror-commands": "^1.7.0",
+    "prosemirror-history": "^1.4.0",
+    "prosemirror-inputrules": "^1.5.0",
+    "prosemirror-keymap": "^1.2.0",
+    "prosemirror-model": "^1.25.0",
+    "prosemirror-state": "^1.4.0",
+    "prosemirror-view": "1.44.4"
+  }
+}

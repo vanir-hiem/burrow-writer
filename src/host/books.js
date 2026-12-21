@@ -1,0 +1,260 @@
+'use strict';
+// Books on disk. A book is a folder of ordinary files:
+//   book.json                 order of chapters and scenes, goals, title
+//   scenes/<title>-<id>.md    the writing, one file per scene; the id ties it to book.json
+//   snapshots/<id>/, backups/, trash/
+// Rules: write crash-safe (burrow-core), never overwrite a file that changed outside the app, never delete writing.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { atomic } = require('burrow-core');
+const markdown = require('../engine/markdown');
+
+const FORMAT = 1, ID = /^[a-z0-9]{6}$/, SCENE_FILE = /-([a-z0-9]{6})\.md$/, STALE = 2 * 60e3;
+const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
+const newId = () => Array.from(crypto.randomBytes(6), b => LETTERS[b % LETTERS.length]).join('');
+const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f’']/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '');
+const safeName = (s, empty) => {
+  const n = String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/^[. ]+|[. ]+$/g, '');
+  return !n ? empty : /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n) ? `${n} book` : n;
+};
+const two = (n) => String(n).padStart(2, '0');
+const stamp = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`; };
+const unstamp = (s) => { const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d)(\d\d)(\d\d)/.exec(s); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0; };
+const ls = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+const text = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : '');
+const whole = (v, empty) => (Number.isFinite(v) && v >= 1 ? Math.round(v) : empty);
+
+// Virus scanners and cloud sync hold files open for a moment on Windows; wait and try again before giving up.
+function patient(fn) {
+  for (let k = 0; ; k++) {
+    try { return fn(); } catch (e) {
+      if (k >= 4 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (k + 1));
+    }
+  }
+}
+
+// Whatever book.json holds (it can be edited by hand), give the app a shape it can trust.
+function clean(raw) {
+  const seen = new Set();
+  const scene = (s) => {
+    if (!s || !ID.test(s.id) || seen.has(s.id)) return null;
+    seen.add(s.id);
+    return { id: s.id, title: str(s.title), synopsis: str(s.synopsis, 5000), stage: [0, 1, 2, 3].includes(s.stage) ? s.stage : 0 };
+  };
+  const days = {};
+  for (const [k, v] of Object.entries(raw.days || {})) if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(v)) days[k] = v;
+  return {
+    format: FORMAT, title: str(raw.title) || 'Untitled novel', author: str(raw.author), color: /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : '#22252d',
+    goal: whole(raw.goal, 300), target: whole(raw.target, 50000), due: /^\d{4}-\d\d-\d\d$/.test(raw.due) ? raw.due : '', days,
+    last: ID.test(raw.last) ? raw.last : '',
+    chapters: (Array.isArray(raw.chapters) ? raw.chapters : []).filter(c => c && typeof c === 'object')
+      .map(c => ({ id: ID.test(c.id) ? c.id : newId(), title: str(c.title) || 'Untitled chapter', scenes: (Array.isArray(c.scenes) ? c.scenes : []).map(scene).filter(Boolean) })),
+  };
+}
+
+function createBooks({ root, now = Date.now, computer = os.hostname(), pid = process.pid }) {
+  const me = crypto.randomBytes(8).toString('hex');
+  const opened = new Map(); // book id -> { index, texts }: what we last read from or wrote to disk
+
+  function dirOf(id) {
+    if (typeof id !== 'string' || !id || /[\\/:]/.test(id) || /^\.+$/.test(id)) throw new Error('No such book.');
+    const dir = path.join(root(), id);
+    if (!fs.existsSync(path.join(dir, 'scenes'))) throw new Error('That book is not in your books folder any more.');
+    return dir;
+  }
+  const mem = (id) => { const m = opened.get(id); if (!m) throw new Error('Open the book first.'); return m; };
+  const sceneFiles = (dir) => new Map(ls(path.join(dir, 'scenes')).map(f => [SCENE_FILE.exec(f)?.[1], f]).filter(([k]) => k).map(([k, f]) => [k, path.join(dir, 'scenes', f)]));
+  function fileOf(id, sid) {
+    const f = ID.test(sid) && sceneFiles(dirOf(id)).get(sid);
+    if (!f) throw new Error('That scene is not in this book any more.');
+    return f;
+  }
+  // Crash-safe write; burrow-core's ".bak" of the previous version moves out of the writer's way.
+  function put(dir, file, data) {
+    patient(() => atomic.atomicWrite(file, data));
+    try { if (fs.existsSync(`${file}.bak`)) { const to = path.join(dir, 'backups', 'last'); fs.mkdirSync(to, { recursive: true }); fs.renameSync(`${file}.bak`, path.join(to, path.basename(file))); } } catch { /* the save itself worked */ }
+  }
+  const pack = (book) => JSON.stringify(clean(book), null, 2) + '\n';
+
+  // ---- the shelf ----
+  function list() {
+    return ls(root()).filter(d => fs.existsSync(path.join(root(), d, 'scenes'))).map(d => {
+      const f = path.join(root(), d, 'book.json'), b = clean(atomic.readJson(f) || { title: d });
+      let at = 0; try { at = fs.statSync(f).mtimeMs; } catch { /* rebuilt on open */ }
+      return { id: d, title: b.title, author: b.author, color: b.color, at };
+    }).sort((a, b) => b.at - a.at);
+  }
+  // chapters: [{ title, scenes: [{ title, text, synopsis, stage }] }]; without them, one empty chapter and scene.
+  function create({ title, author, color, target, chapters } = {}) {
+    const base = safeName(title, 'Untitled novel'); let id = base;
+    for (let n = 2; fs.existsSync(path.join(root(), id)); n++) id = `${base} ${n}`;
+    const dir = path.join(root(), id);
+    const from = chapters?.length ? chapters : [{ title: 'Chapter 1', scenes: [{ title: '', text: '' }] }];
+    const texts = [];
+    const book = clean({ title: str(title).trim(), author, color, target, chapters: from.map(c => ({ id: newId(), title: c.title, scenes: c.scenes.map(s => { const sid = newId(); texts.push([sid, s]); return { id: sid, title: s.title, synopsis: s.synopsis, stage: s.stage ?? (s.text ? 1 : 0) }; }) })) });
+    fs.mkdirSync(path.join(dir, 'scenes'), { recursive: true });
+    for (const [sid, s] of texts) put(dir, path.join(dir, 'scenes', `${slug(s.title) || 'scene'}-${sid}.md`), s.text || '');
+    put(dir, path.join(dir, 'book.json'), pack(book));
+    return id;
+  }
+
+  // ---- one window at a time ----
+  const lockFile = (dir) => path.join(dir, '.open-in-writer.json');
+  const alive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  function lockedBy(dir) {
+    const l = atomic.readJson(lockFile(dir));
+    if (!l || l.by === me || !(now() - l.at < STALE)) return null;
+    return l.computer === computer && l.pid !== pid && !alive(l.pid) ? null : l;
+  }
+  const lock = (dir) => { try { fs.writeFileSync(lockFile(dir), JSON.stringify({ by: me, computer, pid, at: now() })); } catch { /* a read-only folder fails on the first save instead */ } };
+  function beat() { for (const id of opened.keys()) { try { const d = dirOf(id); if (!lockedBy(d)) lock(d); } catch { /* folder gone */ } } }
+  function close(id) {
+    if (!opened.has(id)) return;
+    try { backup(id); } catch { /* closing must not fail */ }
+    try { const f = lockFile(dirOf(id)); if (atomic.readJson(f)?.by === me) fs.unlinkSync(f); } catch { /* goes stale by itself */ }
+    opened.delete(id);
+  }
+
+  // ---- opening ----
+  function open(id, { force = false } = {}) {
+    const dir = dirOf(id), other = lockedBy(dir);
+    if (other && !force) return { locked: true, computer: str(other.computer) };
+    const file = path.join(dir, 'book.json'), notices = [];
+    let raw = atomic.readJson(file);
+    if (raw?.format > FORMAT) throw new Error('This book was made with a newer version of Burrow Writer. Update the app to open it.');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      atomic.keepBroken(file);
+      raw = backups(id).map(b => atomic.readJson(path.join(dir, 'backups', b.name, 'book.json'))).find(Boolean);
+      notices.push(raw ? 'The chapter list was damaged, so it was brought back from a backup.' : 'The chapter list was damaged. Every scene is here, but the order may need fixing.');
+      raw = raw || { title: id };
+    }
+    const book = clean(raw), texts = {};
+    // Give any file someone dropped in an id, then add everything the list doesn't know about.
+    for (const f of ls(path.join(dir, 'scenes'))) {
+      if (/\.md$/i.test(f) && !SCENE_FILE.test(f)) patient(() => fs.renameSync(path.join(dir, 'scenes', f), path.join(dir, 'scenes', `${f.slice(0, -3)}-${newId()}.md`)));
+    }
+    const files = sceneFiles(dir), known = new Set(book.chapters.flatMap(c => c.scenes.map(s => s.id)));
+    const found = [...files].filter(([sid]) => !known.has(sid));
+    if (found.length) {
+      const title = (f) => { const t = path.basename(f).replace(SCENE_FILE, '').replace(/-+/g, ' ').trim(); return t === 'scene' ? '' : t.charAt(0).toUpperCase() + t.slice(1); };
+      book.chapters.push({ id: newId(), title: 'Found scenes', scenes: found.map(([sid, f]) => ({ id: sid, title: title(f), synopsis: '', stage: 1 })) });
+      notices.push(`${found.length === 1 ? 'A scene' : `${found.length} scenes`} that wasn’t in the chapter list was added at the end, under “Found scenes”.`.replace(/scenes that wasn’t/, 'scenes that weren’t'));
+    }
+    if (!book.chapters.length) book.chapters.push({ id: newId(), title: 'Chapter 1', scenes: [] });
+    for (const c of book.chapters) for (const s of c.scenes) {
+      if (!files.has(s.id)) {
+        const old = backups(id).map(b => ls(path.join(dir, 'backups', b.name, 'scenes')).filter(f => f.endsWith(`-${s.id}.md`)).map(f => text(path.join(dir, 'backups', b.name, 'scenes', f)))[0]).find(t => t != null);
+        const f = path.join(dir, 'scenes', `${slug(s.title) || 'scene'}-${s.id}.md`);
+        put(dir, f, old || ''); files.set(s.id, f);
+        notices.push(old ? `The file for “${s.title || 'Untitled scene'}” was missing, so it was brought back from a backup.` : `The file for “${s.title || 'Untitled scene'}” is missing and no backup has it. The scene is empty.`);
+      }
+      texts[s.id] = patient(() => fs.readFileSync(files.get(s.id), 'utf8'));
+    }
+    if (!book.chapters.some(c => c.scenes.length)) { const s = { id: newId(), title: '', synopsis: '', stage: 0 }; put(dir, path.join(dir, 'scenes', `scene-${s.id}.md`), ''); book.chapters[0].scenes.push(s); texts[s.id] = ''; }
+    lock(dir);
+    const index = pack(book);
+    if (text(file) !== index) put(dir, file, index);
+    opened.set(id, { index, texts: { ...texts } });
+    backup(id);
+    return { id, book, texts, notices };
+  }
+
+  // ---- saving ----
+  function saveScene(id, sid, md, { keepMine = false } = {}) {
+    const dir = dirOf(id), file = fileOf(id, sid), m = mem(id), disk = patient(() => fs.readFileSync(file, 'utf8'));
+    if (disk === md) { m.texts[sid] = md; return { ok: true }; }
+    if (disk !== m.texts[sid]) {
+      if (!keepMine) { snapshot(id, sid, md, 'Written in Burrow Writer'); return { ok: false, conflict: true, theirs: disk }; }
+      snapshot(id, sid, disk, 'Changed outside Burrow Writer');
+    }
+    put(dir, file, md); m.texts[sid] = md;
+    return { ok: true };
+  }
+  const takeTheirs = (id, sid) => { const t = fs.readFileSync(fileOf(id, sid), 'utf8'); mem(id).texts[sid] = t; return t; };
+  function saveBook(id, book, { keepMine = false } = {}) {
+    const dir = dirOf(id), file = path.join(dir, 'book.json'), m = mem(id), next = pack(book), disk = text(file);
+    if (disk !== null && disk !== m.index && disk !== next) {
+      if (!keepMine) return { ok: false, conflict: true };
+      const to = path.join(dir, 'backups'); fs.mkdirSync(to, { recursive: true });
+      fs.writeFileSync(path.join(to, `book.json changed outside ${stamp(now())}.json`), disk);
+    }
+    if (disk !== next) put(dir, file, next);
+    m.index = next;
+    const files = sceneFiles(dir); // file names follow the titles, so the folder reads well without the app
+    for (const s of clean(book).chapters.flatMap(c => c.scenes)) {
+      const from = files.get(s.id), to = path.join(dir, 'scenes', `${slug(s.title) || 'scene'}-${s.id}.md`);
+      if (from && from !== to) { try { fs.renameSync(from, to); } catch { /* only a name; tried again on the next save */ } }
+    }
+    return { ok: true };
+  }
+  function newScene(id) {
+    const dir = dirOf(id), s = { id: newId(), title: '', synopsis: '', stage: 0 };
+    put(dir, path.join(dir, 'scenes', `scene-${s.id}.md`), ''); mem(id).texts[s.id] = '';
+    return s;
+  }
+  function trash(id, sid) {
+    const f = fileOf(id, sid), to = path.join(dirOf(id), 'trash'); fs.mkdirSync(to, { recursive: true });
+    patient(() => fs.renameSync(f, path.join(to, path.basename(f)))); delete mem(id).texts[sid];
+    return { ok: true };
+  }
+  function untrash(id, sid) {
+    const dir = dirOf(id), f = ID.test(sid) && ls(path.join(dir, 'trash')).find(n => n.endsWith(`-${sid}.md`));
+    if (!f) throw new Error('That scene is not in the trash folder any more.');
+    patient(() => fs.renameSync(path.join(dir, 'trash', f), path.join(dir, 'scenes', f)));
+    return takeTheirs(id, sid);
+  }
+
+  // ---- snapshots: one scene, kept by hand ----
+  function snapshot(id, sid, md, name) {
+    fileOf(id, sid);
+    const dir = path.join(dirOf(id), 'snapshots', sid), base = `${stamp(now())} ${safeName(name, 'Snapshot').slice(0, 60)}`; fs.mkdirSync(dir, { recursive: true });
+    let f = `${base}.md`; for (let n = 2; fs.existsSync(path.join(dir, f)); n++) f = `${base} (${n}).md`;
+    patient(() => fs.writeFileSync(path.join(dir, f), md, { flag: 'wx', flush: true }));
+    return { ok: true };
+  }
+  function snapshots(id, sid) {
+    if (!ID.test(sid)) throw new Error('No such scene.');
+    const dir = path.join(dirOf(id), 'snapshots', sid);
+    return ls(dir).filter(f => /\.md$/.test(f)).sort().reverse().map(f => ({ name: f.replace(/^\d{4}-\d\d-\d\d \d{6} /, '').slice(0, -3), at: unstamp(f), text: text(path.join(dir, f)) || '' }));
+  }
+
+  // ---- backups: the whole book, made by itself ----
+  const isBackup = (n) => /^\d{4}-\d\d-\d\d \d{6}$/.test(n);
+  const backups = (id) => ls(path.join(dirOf(id), 'backups')).filter(isBackup).sort().reverse().map(name => ({ name, at: unstamp(name) }));
+  function contents(dir) { return JSON.stringify([text(path.join(dir, 'book.json')), ls(path.join(dir, 'scenes')).filter(f => SCENE_FILE.test(f)).sort().map(f => [f, text(path.join(dir, 'scenes', f))])]); }
+  function backup(id) {
+    const dir = dirOf(id), all = path.join(dir, 'backups'), newest = backups(id)[0];
+    if (newest && contents(path.join(all, newest.name)) === contents(dir)) return { made: false };
+    let t = now(); while (fs.existsSync(path.join(all, stamp(t)))) t += 1000;
+    const part = path.join(all, '.making'); fs.rmSync(part, { recursive: true, force: true }); fs.mkdirSync(path.join(part, 'scenes'), { recursive: true });
+    fs.copyFileSync(path.join(dir, 'book.json'), path.join(part, 'book.json'));
+    for (const f of ls(path.join(dir, 'scenes')).filter(n => SCENE_FILE.test(n))) fs.copyFileSync(path.join(dir, 'scenes', f), path.join(part, 'scenes', f));
+    patient(() => fs.renameSync(part, path.join(all, stamp(t))));
+    // Keep the 10 newest, and the last one of each of the 14 newest days.
+    const keep = new Set(), days = new Set();
+    backups(id).forEach((b, k) => { const day = b.name.slice(0, 10); if (k < 10) keep.add(b.name); if (!days.has(day) && days.size < 14) { days.add(day); keep.add(b.name); } });
+    for (const b of backups(id)) if (!keep.has(b.name)) { try { fs.rmSync(path.join(all, b.name), { recursive: true, force: true }); } catch { /* next time */ } }
+    return { made: true };
+  }
+  function restore(id, name) {
+    const dir = dirOf(id), from = path.join(dir, 'backups', String(name));
+    if (!isBackup(name) || !fs.existsSync(path.join(from, 'book.json'))) throw new Error('That backup is not there any more.');
+    // Read it all before the copy below thins old backups, this one maybe among them.
+    const index = fs.readFileSync(path.join(from, 'book.json'), 'utf8'), scenes = ls(path.join(from, 'scenes')).map(f => [f, fs.readFileSync(path.join(from, 'scenes', f), 'utf8')]);
+    backup(id);
+    const keep = new Set(scenes.map(([f]) => SCENE_FILE.exec(f)?.[1]));
+    for (const [sid, f] of sceneFiles(dir)) if (!keep.has(sid)) trash(id, sid); else if (!scenes.some(([n]) => n === path.basename(f))) patient(() => fs.renameSync(f, path.join(dir, 'scenes', scenes.find(([n]) => n.endsWith(`-${sid}.md`))[0])));
+    for (const [f, t] of scenes) put(dir, path.join(dir, 'scenes', f), t);
+    put(dir, path.join(dir, 'book.json'), index);
+    return open(id, { force: true });
+  }
+
+  const words = (id) => Object.values(mem(id).texts).reduce((n, t) => n + markdown.count(t), 0);
+  return { list, create, open, close, beat, saveScene, takeTheirs, saveBook, newScene, trash, untrash, snapshot, snapshots, backups, backup, restore, words, dirOf, openIds: () => [...opened.keys()] };
+}
+
+module.exports = { createBooks, safeName };

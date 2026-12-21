@@ -13,12 +13,16 @@
 <div id="app">
   <header id="top" hidden></header>
   <div id="main">
-    <aside id="binder" aria-label="Chapters and scenes" hidden>
+    <aside id="binder" aria-label="Scenes and notes" hidden>
+      <div id="listing" role="group" aria-label="What to list"><button data-list="scenes">Scenes</button><button data-list="notes">Notes</button></div>
       <input id="find" type="search" placeholder="Find in the whole book" aria-label="Find in the whole book">
+      <button class="lk" data-a="replace">Find and replace</button>
       <div id="tree"></div>
       <footer><button data-a="addScene">Add scene</button><button data-a="addChapter">Add chapter</button></footer>
     </aside>
     <main id="view"></main>
+    <div id="split" role="separator" aria-orientation="vertical" aria-label="Width of the split view" tabindex="0" hidden></div>
+    <aside id="beside" aria-label="Split view" hidden></aside>
     <aside id="panel" aria-label="Scene details" hidden></aside>
   </div>
   <button id="unfocus" data-a="focus" hidden>Leave focus mode (Esc)</button>
@@ -26,6 +30,7 @@
 <script src="vendor/prosemirror.js"></script>
 <script src="markdown.js"></script>
 <script src="manuscript.js"></script>
+<script src="replace.js"></script>
 <script src="ui.js"></script>
 <script src="editor.js"></script>
 <script src="app.js"></script>

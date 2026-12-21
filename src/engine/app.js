@@ -1,8 +1,8 @@
 'use strict';
-// The screens: the shelf (first run and all books), the writing page, the corkboard, the outline, and export.
+// The screens: the shelf (first run and all books), the writing page, the corkboard, the outline, notes, find and replace, and export.
 // Talks to the outside only through window.host, so another app can show the same screens.
 (function () {
-  const { esc, ask, toast, theme } = window.UI, MD = window.BWMarkdown, MS = window.BWManuscript, host = window.host;
+  const { esc, ask, toast, theme } = window.UI, MD = window.BWMarkdown, MS = window.BWManuscript, RP = window.BWReplace, host = window.host;
   const $ = (s) => document.querySelector(s), num = (n) => Math.round(n).toLocaleString();
   const STAGES = ['To write', 'First draft', 'Revised', 'Done'];
   const COLOURS = [['#22252d', 'Black'], ['#233a80', 'Blue'], ['#a3293d', 'Red'], ['#1f6b52', 'Green']];
@@ -10,10 +10,10 @@
   const SAMPLE = 'Low Water';
 
   let shelf = { books: [], settings: {}, version: '', latest: null };
-  let S = null; // the open book: { id, book, texts, counts, sel, states, stale }
+  let S = null; // the open book: { id, book, texts, notes, counts, sel, states, stale, note, beside, pics }
   let view = 'shelf', editor = null, query = '', tip = 0, focus = false;
-  const VIEWS = [['write', 'Write'], ['board', 'Corkboard'], ['outline', 'Outline']], inBook = () => VIEWS.some(([v]) => v === view);
-  const show = { binder: innerWidth > 900, panel: innerWidth > 1300, tab: 'scene' };
+  const VIEWS = [['write', 'Write'], ['board', 'Corkboard'], ['outline', 'Outline']], inBook = () => view === 'note' || view === 'replace' || VIEWS.some(([v]) => v === view);
+  const show = { binder: innerWidth > 900, panel: innerWidth > 1300, tab: 'scene', list: 'scenes' };
   const out = { format: 'word', look: 'ms', skip: [] };
   const blank = () => ({ title: '', color: COLOURS[2][0] });
   let draft = blank();
@@ -33,11 +33,12 @@
   const fail = (e) => toast(e.message);
 
   // ---- saving: whatever changed goes to disk under a second after a pause, and at least every 3 seconds ----
-  const dirty = new Set();
+  const dirty = new Set(), dirtyNotes = new Set();
   let bookDirty = false, saving = Promise.resolve(true), timer, since = 0, state = 'Saved', asking = false;
 
-  function changed(sid) {
-    if (sid) dirty.add(sid); else bookDirty = true;
+  function changed(sid) { if (sid) dirty.add(sid); else bookDirty = true; soon(); }
+  function noteChanged(nid) { dirtyNotes.add(nid); soon(); }
+  function soon() {
     since = since || Date.now(); clearTimeout(timer);
     timer = setTimeout(save, Math.max(0, Math.min(800, since + 3000 - Date.now())));
     if (state !== 'failed') { state = 'Saving…'; drawState(); }
@@ -57,6 +58,7 @@
           if (r.conflict) { asking = true; settleScene(id, sid); return false; }
         } catch (e) { dirty.add(sid); throw e; }
       }
+      await writeNotes(id);
       if (bookDirty) {
         bookDirty = false;
         try {
@@ -64,12 +66,21 @@
           if (r.conflict) { asking = true; settleBook(id); return false; }
         } catch (e) { bookDirty = true; throw e; }
       }
-      if (!dirty.size && !bookDirty) state = 'Saved';
+      if (!dirty.size && !dirtyNotes.size && !bookDirty) state = 'Saved';
       drawState(); return true;
     } catch (e) {
       state = 'failed'; S.why = e.message; drawState();
       clearTimeout(timer); timer = setTimeout(save, 3000);
       return false;
+    }
+  }
+  async function writeNotes(id) {
+    for (const nid of [...dirtyNotes]) {
+      dirtyNotes.delete(nid); const n = noteOf(nid); if (!n) continue;
+      try {
+        const { other } = await host.invoke('saveNote', { id, nid, note: { kind: n.kind, title: n.title, text: n.text } });
+        if (other) { S.notes.push(other); drawTree(); toast(`“${noteName(n)}” was also changed outside Burrow Writer. That version is in your notes too.`); }
+      } catch (e) { dirtyNotes.add(nid); throw e; }
     }
   }
   async function settleScene(id, sid) {
@@ -87,6 +98,7 @@
       if (r.action === 'theirs') {
         tally();
         for (const sid of dirty) await host.invoke('saveScene', { id, sid, md: S.texts[sid], keepMine: true });
+        await writeNotes(id);
         load(await host.invoke('open', { id, force: true }));
       } else await host.invoke('saveBook', { id, book: S.book, keepMine: true });
     } catch (e) { bookDirty = true; fail(e); }
@@ -103,22 +115,22 @@
     if (n !== was) { S.counts[sid] = n; S.book.days[d] = Math.max(0, (S.book.days[d] || 0) + n - was); bookDirty = true; }
     const s = cur();
     if (s && !s.stage && n) { s.stage = 1; bookDirty = true; drawPanel(); }
-    drawTree(); drawStat();
+    drawTree(); drawStat(); if (S.beside === sid) drawBeside();
   }
   function typed(sid) { S.stale = true; changed(sid); counting = counting || setTimeout(tally, 250); }
   function setText(sid, md) {
     S.texts[sid] = md; S.counts[sid] = MD.count(md);
     if (S.sel === sid && view === 'write') { S.stale = false; editor.replace(sid, md); } else S.states.delete(sid);
-    drawTree(); drawStat();
+    drawTree(); drawStat(); if (S.beside === sid) drawBeside();
   }
 
   // ---- opening and closing books ----
   function load(r) {
-    S = { id: r.id, book: r.book, texts: r.texts, counts: {}, states: new Map(), stale: false };
+    S = { id: r.id, book: r.book, texts: r.texts, notes: r.notes, counts: {}, states: new Map(), stale: false, note: null, beside: null, pics: {} };
     for (const [k, t] of Object.entries(r.texts)) S.counts[k] = MD.count(t);
     S.sel = r.texts[r.book.last] !== undefined ? r.book.last : scenes()[0].id;
-    query = ''; $('#find').value = ''; out.skip = []; view = 'write';
-    state = 'Saved'; dirty.clear(); bookDirty = false; editor = null; draw();
+    query = ''; $('#find').value = ''; out.skip = []; view = 'write'; show.list = 'scenes'; Object.assign(fr, { find: '', to: '' });
+    state = 'Saved'; dirty.clear(); dirtyNotes.clear(); bookDirty = false; editor = null; draw();
     if (r.notices?.length) ask({ title: 'Something needed fixing', body: r.notices.map(n => `<p>${esc(n)}</p>`).join(''), actions: [['ok', 'Got it']] });
   }
   async function openBook(id, isNew) {
@@ -142,8 +154,8 @@
     document.title = S ? `${S.book.title} – Burrow Writer` : 'Burrow Writer';
     drawTop(); $('#binder').hidden = !inBook() || !show.binder; setFocus(false);
     if (inBook()) drawTree();
-    if (view === 'write') drawWrite(); else if (inBook()) drawPlan(); else if (view === 'export') drawExport(); else drawShelf();
-    drawPanel();
+    if (view === 'write') drawWrite(); else if (view === 'note') drawNote(); else if (view === 'replace') drawReplace(); else if (inBook()) drawPlan(); else if (view === 'export') drawExport(); else drawShelf();
+    drawPanel(); drawBeside();
   }
   function drawTop() {
     const t = $('#top'); t.hidden = !S; if (!S) return;
@@ -159,15 +171,20 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   }
   function drawTree() {
     if (!S) return;
+    const t = $('#tree'), on = document.activeElement?.closest?.('#tree [data-s],#tree [data-n]')?.dataset, at = on?.s || on?.n, isNotes = show.list === 'notes';
+    for (const b of document.querySelectorAll('#listing button')) b.setAttribute('aria-pressed', b.dataset.list === show.list);
+    $('#binder footer').hidden = isNotes; $('#find').placeholder = isNotes ? 'Find in your notes' : 'Find in the whole book'; $('#find').setAttribute('aria-label', $('#find').placeholder);
+    t.innerHTML = isNotes ? drawNotes() : sceneList();
+    if (at) t.querySelector(`[data-s="${at}"],[data-n="${at}"]`)?.focus();
+  }
+  function sceneList() {
     const q = query.toLowerCase(); let hits = 0;
     const row = (s) => `<button draggable="true" data-s="${s.id}" aria-current="${s.id === S.sel}" title="Drag to move, or press Alt with the up and down arrows"><span>${esc(name(s))}</span><small>${num(S.counts[s.id] || 0)}</small></button>`;
     const html = S.book.chapters.map(c => {
       const list = c.scenes.filter(s => !q || `${s.title}\n${s.synopsis}\n${plain(s.id)}`.toLowerCase().includes(q)); hits += list.length;
       return q && !list.length ? '' : `<h3 data-ch="${c.id}"><button data-chapter="${c.id}" title="Rename or move this chapter"><span>${esc(c.title)}</span></button><small>${num(total(c.scenes))}</small></h3>${list.map(row).join('')}`;
     }).join('');
-    const t = $('#tree'), at = document.activeElement?.closest?.('#tree [data-s]')?.dataset.s;
-    t.innerHTML = hits || !q ? html : '<p style="padding:14px 8px">Nothing in this book matches. Try a shorter word.</p>';
-    if (at) t.querySelector(`[data-s="${at}"]`)?.focus();
+    return hits || !q ? html : '<p style="padding:14px 8px">Nothing in this book matches. Try a shorter word.</p>';
   }
 
   const TIPS = ['Just type. Your words save themselves as you go.', 'Give each scene a title. Drag scenes in the list, or on the corkboard, to change their order.', 'Before a big rewrite, take a snapshot. You can always go back.'];
@@ -179,7 +196,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
 <button data-x="heading" title="Turn this line into a heading, or back">Heading</button><button data-x="sceneBreak" title="Ctrl+Enter, or type *** and press Enter">Scene break</button>
 <button data-x="undo" title="Ctrl+Z">Undo</button><button data-x="redo" title="Ctrl+Y">Redo</button><span class="sp"></span>
 <button data-a="smaller" aria-label="Smaller text">A−</button><button data-a="bigger" aria-label="Larger text">A+</button>
-<button data-a="snapshot" title="Ctrl+Shift+S">Take snapshot</button><button data-a="focus" title="Hide everything but the page (Ctrl+Shift+F)">Focus</button><button data-a="panel" aria-pressed="${show.panel}">Details</button></div>
+<button data-a="snapshot" title="Ctrl+Shift+S">Take snapshot</button><button data-a="focus" title="Hide everything but the page (Ctrl+Shift+F)">Focus</button><button data-a="split" aria-pressed="false" title="Show a note, a picture or another scene beside the page">Split view</button><button data-a="panel" aria-pressed="${show.panel}">Details</button></div>
 <div id="paper"><div id="sheet"><input id="stitle" aria-label="Scene title" placeholder="Untitled scene" maxlength="200" value="${esc(s.title)}"><div id="ed"></div></div></div><div id="stat"></div>`;
     editor = window.BWEditor.createEditor($('#ed'), { states: S.states, onChange: typed, onSelect: marks });
     look(); editor.show(s.id, S.texts[s.id]); drawStat();
@@ -196,7 +213,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
       : `<div id="outline" tabindex="0"><table><thead><tr><th>Scene</th><th>What happens</th><th>Stage</th><th class="n">Words</th></tr></thead><tbody>${S.book.chapters.map(c => sum(c.title, c.scenes) + c.scenes.map(row).join('')).join('')}${sum('Whole book', scenes())}</tbody></table></div>`}<div id="stat"></div>`;
     $('#board,#outline').scrollTop = at; drawStat();
   }
-  function moved() { changed(); drawTree(); if (view !== 'write') drawPlan(); }
+  function moved() { changed(); drawTree(); if (view === 'board' || view === 'outline') drawPlan(); }
   function setFocus(on) { focus = on; $('#app').classList.toggle('focus', on); $('#unfocus').hidden = !on; }
   function look() {
     if (!editor || view !== 'write') return;
@@ -224,6 +241,105 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
     if (!S || cur() !== s || show.tab !== 'snaps') return; // moved on while reading
     S.snaps = list;
     e.innerHTML = `${tabs}${list.map((n, k) => `<div class="snap"><b>${esc(n.name)}</b><p>${esc(when(n.at))}, ${num(MD.count(n.text))} words</p><button class="line" data-compare="${k}">Compare</button></div>`).join('') || '<p class="mute">No snapshots of this scene yet. Take one before a rewrite and you can always return to it.</p>'}<button class="btn" style="margin-top:16px" data-a="snapshot">Take snapshot</button>`;
+  }
+
+  // ---- notes: people, places and research ----
+  const KINDS = [['people', 'People', 'Add a person', 'Name'], ['places', 'Places', 'Add a place', 'Place'], ['research', 'Research', 'Add a note', 'Title']];
+  const FILES = { picture: 'Picture', pdf: 'PDF' }, noteOf = (id) => S.notes.find(n => n.id === id), noteName = (n) => n.title || 'Untitled note';
+  function drawNotes() {
+    const q = query.toLowerCase(), hit = (n) => !q || `${n.title}\n${n.text}`.toLowerCase().includes(q);
+    const row = (n) => `<button data-n="${n.id}" aria-current="${view === 'note' && n.id === S.note}"><span>${esc(noteName(n))}</span><small>${FILES[n.file] || ''}</small></button>`;
+    return KINDS.map(([k, t, add]) => `<h3><span class="h">${t}</span></h3>${S.notes.filter(n => n.kind === k && hit(n)).map(row).join('')}${q ? '' : `<button class="add" data-new="${k}">${add}</button>${k === 'research' ? '<button class="add" data-a="addFile">Add a picture or PDF</button>' : ''}`}`).join('');
+  }
+  const noteBody = (n) => `${n.file === 'picture' ? `<img data-pic="${n.id}" alt="${esc(noteName(n))}">` : n.file === 'pdf' ? `<div class="pdf"><b>${esc(noteName(n))}</b><p>Opens in the PDF program you already use.</p><button class="btn" data-pdf="${n.id}">Open the PDF</button></div>` : ''}<textarea data-ntext="${n.id}" aria-label="Note" placeholder="${n.file ? 'Where it came from, and why you kept it' : 'Anything you want to remember'}">${esc(n.text)}</textarea>`;
+  async function drawPictures() {
+    for (const e of document.querySelectorAll('img[data-pic]:not([src])')) {
+      const book = S, id = e.dataset.pic;
+      try { book.pics[id] = book.pics[id] || (await host.invoke('picture', { id: book.id, nid: id })).src; e.src = book.pics[id]; } catch (x) { fail(x); }
+    }
+  }
+  function openNote(id) { S.note = id; show.list = 'notes'; turnTo('note'); }
+  function drawNote() {
+    const n = noteOf(S.note);
+    $('#view').innerHTML = `<div id="tools"><label for="nkind">Kept under</label><select id="nkind">${KINDS.map(([k, t]) => `<option value="${k}"${k === n.kind ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="sp"></span><button data-a="besideThis">Show beside the draft</button><button data-a="deleteNote">Delete</button></div>
+<div id="paper"><div id="sheet" class="note"><input id="ntitle" aria-label="Note title" placeholder="${KINDS.find(k => k[0] === n.kind)[3]}" maxlength="300" value="${esc(n.title)}">${noteBody(n)}</div></div><div id="stat"></div>`;
+    drawPictures(); drawStat();
+  }
+
+  // ---- split view: one note, picture or other scene beside the page ----
+  function drawBeside() {
+    const e = $('#beside'), on = !!(S && view === 'write' && S.beside), n = on && noteOf(S.beside), s = on && !n && scenes().find(x => x.id === S.beside);
+    if (on && !n && !s) { S.beside = null; drawBeside(); return; }
+    e.hidden = $('#split').hidden = !on; $('#tools [data-a=split]')?.setAttribute('aria-pressed', on);
+    if (!on) { e.innerHTML = ''; e.dataset.shown = ''; return; }
+    const opt = (id, t) => `<option value="${id}"${id === S.beside ? ' selected' : ''}>${esc(t)}</option>`, group = (t, list) => (list.length ? `<optgroup label="${esc(t)}">${list.join('')}</optgroup>` : '');
+    const list = KINDS.map(([k, t]) => group(t, S.notes.filter(x => x.kind === k).map(x => opt(x.id, noteName(x))))).join('') + S.book.chapters.map(c => group(c.title, c.scenes.map(x => opt(x.id, name(x))))).join('');
+    if (e.dataset.shown === S.beside) { // keep the note's cursor and the scroll where they are
+      $('#bpick').innerHTML = list; const r = $('#beside .read'); if (r) r.innerHTML = readable(s.id); return;
+    }
+    e.dataset.shown = S.beside;
+    e.innerHTML = `<header><select id="bpick" aria-label="What to show beside the page">${list}</select><button data-a="split">Close</button></header>
+<div class="bd note">${n ? noteBody(n) : `<p class="mute">Read only here. <button class="lk" data-s="${s.id}">Open this scene</button> to change it.</p><div class="read">${readable(s.id)}</div>`}</div>`;
+    drawPictures();
+  }
+  const readable = (sid) => MS.sceneHtml(MD.parse(S.texts[sid])) || '<p>Nothing written here yet.</p>';
+  function setSplit(id) {
+    S.beside = id; if (id) show.panel = false;
+    $('#tools [data-a=panel]')?.setAttribute('aria-pressed', show.panel); drawPanel(); drawBeside();
+  }
+
+  // ---- find and replace: scenes, notes, titles and what happens ----
+  const fr = { find: '', to: '', caps: true, whole: true, notes: true, skip: new Set() }, MOST = 500;
+  const parsed = new Map(); // scene id -> [markdown, blocks], so a search doesn't read every scene again per key
+  function blocksOf(sid) { const md = S.texts[sid], c = parsed.get(sid); if (c && c[0] === md) return c[1]; const b = MD.parse(md); parsed.set(sid, [md, b]); return b; }
+  // Every place a match can be: { key, where, blocks, get, set }. Everything but a scene's text is plain text.
+  function spots() {
+    const plainOf = (key, where, get, set) => ({ key, where, get, set, blocks: [{ type: 'p', runs: [{ t: get() }] }], plain: true });
+    return [...S.book.chapters.flatMap(c => [
+      plainOf(`c${c.id}`, `${c.title} (chapter name)`, () => c.title, (t) => { c.title = t.trim() || 'Untitled chapter'; changed(); }),
+      ...c.scenes.flatMap(s => {
+        const at = `${c.title}, ${name(s)}`;
+        return [plainOf(`t${s.id}`, `${at} (title)`, () => s.title, (t) => { s.title = t; changed(); }),
+          plainOf(`y${s.id}`, `${at} (what happens)`, () => s.synopsis, (t) => { s.synopsis = t; changed(); }),
+          { key: `s${s.id}`, where: at, get: () => S.texts[s.id], set: (md) => { setText(s.id, md); changed(s.id); }, blocks: blocksOf(s.id) }];
+      })]),
+    ...(fr.notes ? S.notes.flatMap(n => [plainOf(`h${n.id}`, `Notes, ${noteName(n)} (title)`, () => n.title, (t) => { n.title = t; noteChanged(n.id); }),
+      plainOf(`n${n.id}`, `Notes, ${noteName(n)}`, () => n.text, (t) => { n.text = t; noteChanged(n.id); })]) : [])];
+  }
+  function matches() { const rx = RP.pattern(fr.find, fr); return rx ? spots().map(p => ({ ...p, hits: RP.hits(p.blocks, rx) })).filter(p => p.hits.length) : []; }
+  const ticked = (list) => list.reduce((n, p) => n + p.hits.filter((h, k) => !fr.skip.has(`${p.key}:${k}`)).length, 0);
+  // The page turns apostrophes curly as you type, so a replacement in a scene does too.
+  const turned = (p, was) => RP.fit(was, p.plain ? fr.to : fr.to.replace(/'/g, '’'), fr);
+  function drawReplace() {
+    const box = (k, t) => `<label class="check"><input type="checkbox" data-fr="${k}"${fr[k] ? ' checked' : ''}> ${t}</label>`;
+    $('#view').innerHTML = `<div id="fr"><form><h1>Find and replace</h1><label for="fr1">Find</label><input id="fr1" data-fr="find" class="field" autocomplete="off" spellcheck="false" value="${esc(fr.find)}"><label for="fr2">Replace with</label><input id="fr2" data-fr="to" class="field" autocomplete="off" spellcheck="false" value="${esc(fr.to)}">${box('caps', 'Match capitals')}${box('whole', 'Whole words only')}${box('notes', 'Look in notes too')}<button class="btn" type="submit"></button><p class="mute">A copy of the whole book is kept first, so you can always go back.</p></form><div id="hits" tabindex="0" role="group" aria-label="Matches"></div></div><div id="stat"></div>`;
+    fr.skip.clear(); drawHits(); drawStat();
+  }
+  function drawCount(list) { const n = ticked(list), b = $('#fr .btn'); b.disabled = !n; b.textContent = n ? `${fr.to ? 'Replace' : 'Remove'} ${num(n)}` : 'Replace'; }
+  function drawHits() {
+    const list = matches(), all = list.reduce((n, p) => n + p.hits.length, 0); let left = MOST; drawCount(list);
+    const row = (p, h, k) => `<label class="hitrow"><input type="checkbox" data-hit="${p.key}:${k}"${fr.skip.has(`${p.key}:${k}`) ? '' : ' checked'}><span>${esc(h.before)}<del>${esc(h.was)}</del>${fr.to ? ` <ins>${esc(turned(p, h.was))}</ins>` : ''}${esc(h.after)}</span></label>`;
+    const html = list.map(p => { const some = p.hits.slice(0, left); left -= some.length; return some.length ? `<h2>${esc(p.where)}</h2>${some.map((h, k) => row(p, h, k)).join('')}` : ''; }).join('');
+    $('#hits').innerHTML = !fr.find ? '<p>Type a word or name to see everywhere it appears.</p>' : !all ? `<p>“${esc(fr.find)}” isn’t in this book.</p>`
+      : `<p role="status"><b>${num(all)} ${all === 1 ? 'match' : 'matches'}.</b> ${all > MOST ? `The first ${MOST} are shown. The rest will change too.` : 'Untick any you want to leave alone.'}</p>${html}`;
+  }
+  async function doReplace() {
+    if (!ticked(matches())) return;
+    const b = $('#fr .btn'), book = S; b.disabled = true;
+    if (!(await save())) { toast('Your last changes aren’t saved yet, so nothing was replaced. Try again in a moment.'); b.disabled = false; return; }
+    try { await host.invoke('backup', { id: S.id }); } catch (e) { b.disabled = false; throw e; }
+    if (S !== book) return;
+    const rx = RP.pattern(fr.find, fr), list = matches(), n = ticked(list), was = [];
+    for (const p of list) {
+      const blocks = RP.replace(p.blocks, rx, (w) => turned(p, w), (k) => !fr.skip.has(`${p.key}:${k}`)); if (blocks.every((x, k) => x === p.blocks[k])) continue;
+      const old = p.get(); p.set(p.plain ? MD.text(blocks[0]) : MD.serialize(blocks)); was.push([p, old, p.get()]);
+    }
+    fr.skip.clear(); if (view === 'replace') drawHits(); drawTop(); drawTree();
+    toast(`${fr.to ? 'Replaced' : 'Removed'} ${num(n)}`, 'Undo', () => {
+      if (S !== book) { toast('That book has been closed. Open it and press Saved to go back to the copy from before.'); return; }
+      tally(); const same = was.filter(([p, , now]) => p.get() === now); for (const [p, old] of same) p.set(old);
+      draw(); toast(same.length === was.length ? 'Put back as it was' : 'Put back, except where you had changed the text since');
+    });
   }
 
   function drawShelf() {
@@ -257,9 +373,9 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   // ---- moving around, and moving scenes ----
   function go(sid, jump) {
     if (S.texts[sid] === undefined) return;
-    tally(); S.sel = sid; S.book.last = sid; changed();
+    tally(); S.sel = sid; S.book.last = sid; show.list = 'scenes'; changed();
     if (view !== 'write') { view = 'write'; draw(); } else {
-      $('#stitle').value = cur().title; editor.show(sid, S.texts[sid]); $('#paper').scrollTop = 0; drawTree(); drawStat(); drawPanel();
+      $('#stitle').value = cur().title; editor.show(sid, S.texts[sid]); $('#paper').scrollTop = 0; drawTree(); drawStat(); drawPanel(); drawBeside();
     }
     editor.find(query, jump);
   }
@@ -280,6 +396,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   async function setting(p) { shelf.settings = await host.invoke('settings', p); theme(shelf.settings.theme); look(); }
   function turnTo(v) {
     if (editor) { tally(); editor.park(); editor = null; }
+    $('#beside').dataset.shown = '';
     if (innerWidth <= 760) show.binder = false; // there it lies over the page
     view = v; draw(); editor?.focus();
   }
@@ -289,8 +406,25 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
     write: () => turnTo('write'),
     focus() { setFocus(!focus); editor.focus(); },
     binder() { show.binder = !show.binder; if (show.binder && innerWidth <= 760 && show.panel) A.panel(); $('#binder').hidden = !show.binder; drawTop(); },
-    panel() { show.panel = !show.panel; if (show.panel && innerWidth <= 760 && show.binder) A.binder(); $('#tools [data-a=panel]')?.setAttribute('aria-pressed', show.panel); drawPanel(); },
+    panel() { if (S.beside) { S.beside = null; show.panel = false; drawBeside(); } show.panel = !show.panel; if (show.panel && innerWidth <= 760 && show.binder) A.binder(); $('#tools [data-a=panel]')?.setAttribute('aria-pressed', show.panel); drawPanel(); },
     addScene: () => newScene(),
+    replace() { turnTo('replace'); $('#fr1').focus(); $('#fr1').select(); },
+    split() {
+      if (S.beside) { setSplit(null); editor.focus(); return; }
+      setSplit((noteOf(S.lastBeside) || S.notes[0] || scenes().find(s => s.id !== S.sel) || cur()).id);
+    },
+    besideThis() { S.beside = S.lastBeside = S.note; show.panel = false; turnTo('write'); },
+    async addFile() { const { note } = await host.invoke('addFile', { id: S.id }); if (note) { S.notes.push(note); openNote(note.id); } },
+    async deleteNote() {
+      const n = noteOf(S.note); if (!(await save())) { toast('Your last changes aren’t saved yet. Try again in a moment.'); return; }
+      const book = S; await host.invoke('trashNote', { id: S.id, nid: n.id });
+      const k = S.notes.indexOf(n); S.notes.splice(k, 1); if (S.beside === n.id) S.beside = null;
+      const next = S.notes[k] || S.notes[k - 1]; if (next) openNote(next.id); else turnTo('write');
+      toast(`“${noteName(n)}” moved to the trash folder`, 'Undo', async () => {
+        if (S !== book) { toast('That book has been closed. The note is in its trash folder.'); return; }
+        try { S.notes.splice(k, 0, (await host.invoke('untrashNote', { id: S.id, nid: n.id, kind: n.kind })).note); openNote(n.id); } catch (e) { fail(e); }
+      });
+    },
     async addChapter() {
       const r = await ask({ title: 'Add a chapter', body: `<label for="cn">Chapter name</label><input id="cn" name="title" maxlength="200" value="Chapter ${S.book.chapters.length + 1}">`, actions: [['ok', 'Add chapter'], ['', 'Cancel']] });
       if (!r.action) return;
@@ -321,7 +455,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
       const r = await ask({ title: 'Take a snapshot', body: '<p>Keeps this scene exactly as it is now, so you can come back to it.</p><label for="sn">Name</label><input id="sn" name="name" maxlength="60" value="Snapshot">', actions: [['ok', 'Take snapshot'], ['', 'Cancel']] });
       if (!r.action) return;
       await host.invoke('snapshot', { id: S.id, sid: s.id, md: S.texts[s.id], name: r.name });
-      show.panel = true; show.tab = 'snaps'; $('#tools [data-a=panel]')?.setAttribute('aria-pressed', true); drawPanel(); toast('Snapshot taken');
+      S.beside = null; drawBeside(); show.panel = true; show.tab = 'snaps'; $('#tools [data-a=panel]')?.setAttribute('aria-pressed', true); drawPanel(); toast('Snapshot taken');
     },
     tip() {
       if (tip === TIPS.length) { A.noTips(); return; }
@@ -376,7 +510,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
     release: () => host.openRelease(),
     async settings() {
       const s = shelf.settings, probs = await host.invoke('problems');
-      const keys = [['Ctrl B, Ctrl I', 'Bold, italic'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl Enter', 'Scene break'], ['Ctrl Shift N', 'New scene'], ['Ctrl Shift S', 'Take snapshot'], ['Ctrl Shift F, Esc', 'Focus mode on, off'], ['Ctrl F', 'Find in the whole book'], ['Alt ↑, Alt ↓', 'Move the selected scene in the list']];
+      const keys = [['Ctrl B, Ctrl I', 'Bold, italic'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl Enter', 'Scene break'], ['Ctrl Shift N', 'New scene'], ['Ctrl Shift S', 'Take snapshot'], ['Ctrl Shift F, Esc', 'Focus mode on, off'], ['Ctrl F', 'Find in the whole book'], ['Ctrl H', 'Find and replace'], ['Alt ↑, Alt ↓', 'Move the selected scene in the list']];
       const pick = (id, label, field, list, now) => `<label for="${id}">${label}</label><select id="${id}" name="${field}">${list.map(([k, t]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const r = await ask({
         title: 'Settings', actions: [['ok', 'Save settings'], ['', 'Cancel']],
@@ -435,6 +569,9 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
     const b = e.target.closest('button'); if (!b || b.closest('dialog')) return;
     const d = b.dataset;
     if (d.a) run(A[d.a]);
+    else if (d.list) { show.list = d.list; drawTree(); } else if (d.n) openNote(d.n);
+    else if (d.new) run(async () => { const { note } = await host.invoke('newNote', { id: S.id, kind: d.new }); S.notes.push(note); openNote(note.id); $('#ntitle').focus(); });
+    else if (d.pdf) run(() => host.invoke('openPdf', { id: S.id, nid: d.pdf }));
     else if (d.v) turnTo(d.v);
     else if (d.mv) { const { s } = b.closest('.ic').dataset; nudge(s, +d.mv); $(`.ic[data-s="${s}"] [data-mv="${d.mv}"]`).focus(); } else if (d.add) run(newScene, S.book.chapters.find(c => c.id === d.add), true);
     else if (d.x) editor.run(d.x);
@@ -446,20 +583,25 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
     else if (d.b) run(openBook, d.b);
     else if (d.c) { draft = { title: $('#nt').value, author: $('#na').value, color: d.c }; drawShelf(); $(`[data-c="${d.c}"]`).focus(); }
   });
+  let looking;
   document.addEventListener('input', (e) => {
     const t = e.target;
-    if (t.id === 'stitle') { cur().title = t.value; changed(); drawTree(); } else if (t.id === 'syn') { cur().synopsis = t.value; changed(); } else if (t.dataset.title) { scenes().find(s => s.id === t.dataset.title).title = t.value; changed(); drawTree(); } else if (t.dataset.syn) { scenes().find(s => s.id === t.dataset.syn).synopsis = t.value; changed(); } else if (t.id === 'find') { tally(); query = t.value.trim(); drawTree(); editor?.find(query); }
+    if (t.id === 'ntitle') { noteOf(S.note).title = t.value; noteChanged(S.note); drawTree(); } else if (t.dataset.ntext) { noteOf(t.dataset.ntext).text = t.value; noteChanged(t.dataset.ntext); } else if (t.dataset.hit) { fr.skip[t.checked ? 'delete' : 'add'](t.dataset.hit); drawCount(matches()); } else if (t.dataset.fr) {
+      fr[t.dataset.fr] = t.type === 'checkbox' ? t.checked : t.value; fr.skip.clear(); clearTimeout(looking); looking = setTimeout(() => { if (S && view === 'replace') drawHits(); }, 120);
+    } else if (t.id === 'stitle') { cur().title = t.value; changed(); drawTree(); } else if (t.id === 'syn') { cur().synopsis = t.value; changed(); } else if (t.dataset.title) { scenes().find(s => s.id === t.dataset.title).title = t.value; changed(); drawTree(); } else if (t.dataset.syn) { scenes().find(s => s.id === t.dataset.syn).synopsis = t.value; changed(); } else if (t.id === 'find') { tally(); query = t.value.trim(); drawTree(); editor?.find(query); }
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'stage') { cur().stage = +t.value; changed(); } else if (t.name === 'format') { out.format = t.value; $('#looks').hidden = !styled(); drawPreview(); } else if (t.id === 'look') { out.look = t.value; drawPreview(); } else if (t.name === 'ch') { out.skip = t.checked ? out.skip.filter(x => x !== t.value) : [...out.skip, t.value]; drawPreview(); }
+    if (t.id === 'nkind') { noteOf(S.note).kind = t.value; noteChanged(S.note); draw(); $('#nkind').focus(); } else if (t.id === 'bpick') { S.beside = S.lastBeside = t.value; drawBeside(); $('#bpick').focus(); } else if (t.id === 'stage') { cur().stage = +t.value; changed(); } else if (t.name === 'format') { out.format = t.value; $('#looks').hidden = !styled(); drawPreview(); } else if (t.id === 'look') { out.look = t.value; drawPreview(); } else if (t.name === 'ch') { out.skip = t.checked ? out.skip.filter(x => x !== t.value) : [...out.skip, t.value]; drawPreview(); }
   });
-  document.addEventListener('submit', (e) => { if (e.target.closest('dialog')) return; e.preventDefault(); if (e.target.closest('#export')) run(doExport, e.target); });
+  document.addEventListener('submit', (e) => { if (e.target.closest('dialog')) return; e.preventDefault(); if (e.target.closest('#export')) run(doExport, e.target); else if (e.target.closest('#fr')) { clearTimeout(looking); run(doReplace); } });
   document.addEventListener('keydown', (e) => {
     if ($('dialog[open]')) return;
     if (e.key === 'Enter' && ['nt', 'na'].includes(e.target.id)) { run(A.create); return; }
     if (!S || !inBook()) return;
     if (e.key === 'Escape' && focus) { A.focus(); return; }
+    if (e.key === 'Enter' && ['fr1', 'fr2'].includes(e.target.id)) { e.preventDefault(); $(e.target.id === 'fr1' ? '#fr2' : '#fr .btn').focus(); return; } // one key shouldn't change the whole book
+    if (e.key === 'Enter' && e.target.id === 'ntitle') { e.preventDefault(); $('#sheet textarea').focus(); return; }
     if (e.key === 'Enter' && e.target.id === 'stitle') { e.preventDefault(); editor.focus(); return; }
     if (e.key === 'Escape' && e.target.id === 'find') { query = ''; e.target.value = ''; drawTree(); editor?.find(''); editor?.focus(); return; }
     const k = e.key.toLowerCase(), row = e.target.closest?.('#tree [data-s]');
@@ -467,10 +609,17 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const act = e.shiftKey ? { n: A.addScene, ...(view === 'write' ? { s: A.snapshot, f: A.focus } : {}) }[k] : {
       f() { setFocus(false); if (!show.binder) A.binder(); $('#find').focus(); $('#find').select(); },
+      h: A.replace,
       async s() { if (await save()) toast('Saved. It also saves by itself as you type.'); },
     }[k];
     if (act) { e.preventDefault(); run(act); }
   });
+
+  // The bar between the page and the split view: drag it, or use the arrow keys.
+  { const bar = $('#split'), wide = (px) => { $('#beside').style.width = `${Math.min($('#main').clientWidth * .6, Math.max(240, px))}px`; };
+    bar.addEventListener('pointerdown', (e) => { bar.setPointerCapture(e.pointerId); bar.onpointermove = (m) => wide($('#beside').getBoundingClientRect().right - m.clientX); });
+    bar.addEventListener('lostpointercapture', () => { bar.onpointermove = null; });
+    bar.addEventListener('keydown', (e) => { const by = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (by) { e.preventDefault(); wide($('#beside').offsetWidth + by); } }); }
 
   // Dragging scenes in the list. Anything else dragged onto the window, such as a file, is ignored outside the page.
   let dragging = null;

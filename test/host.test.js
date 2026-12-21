@@ -14,7 +14,7 @@ function setup(over = {}) {
   const config = core.createConfig({ dir, defaults: DEFAULTS, cipher: core.plainCipher, allowPlain: true }); config.init();
   const store = core.createStore({ dir }); store.init();
   const shown = [];
-  const host = createHost({ config, store, version: '0.1.0', documents: dir, pick: { open: async () => picks.open, save: async (o) => { picks.asked = o; return picks.save; }, folder: async () => picks.folder }, pdf: async (book) => Buffer.from(`PDF ${book.title}`), show: (f) => shown.push(f), http: async () => ({}), paper: 'letter', ...over });
+  const host = createHost({ config, store, version: '0.1.0', documents: dir, pick: { open: async () => picks.open, save: async (o) => { picks.asked = o; return picks.save; }, folder: async () => picks.folder, note: async () => picks.note }, openFile: async (f) => { shown.push(f); return picks.openError || ''; }, pdf: async (book) => Buffer.from(`PDF ${book.title}`), show: (f) => shown.push(f), http: async () => ({}), paper: 'letter', ...over });
   return { dir, host, picks, config, shown };
 }
 
@@ -122,4 +122,22 @@ test('settings changed by the other app are kept when this one saves', async () 
   a.save({ words: ['Quill'] }); b.save({ size: 22 });
   assert.deepEqual(b.get().words, ['Quill']);
   assert.equal(make().get().size, 22);
+});
+test('research: add a file, open the PDF, and never export or count notes', async () => {
+  const { dir, host, picks, shown } = setup(), { id } = await host.invoke('sample'), { notes } = await host.invoke('open', { id });
+  assert.ok(notes.some(n => n.kind === 'people') && notes.some(n => n.kind === 'places') && notes.some(n => n.file === 'picture'), 'the sample shows each kind');
+  assert.match((await host.invoke('picture', { id, nid: notes.find(n => n.file).id })).src, /^data:image\/svg\+xml;base64,/);
+  assert.deepEqual(await host.invoke('addFile', { id }), { cancelled: true });
+  picks.note = path.join(dir, 'Dam.pdf'); fs.writeFileSync(picks.note, '%PDF-');
+  const { note } = await host.invoke('addFile', { id }); assert.equal(note.file, 'pdf');
+  await host.invoke('openPdf', { id, nid: note.id }); assert.match(shown.at(-1), /dam-[a-z0-9]{6}\.pdf$/);
+  picks.openError = 'No application'; await assert.rejects(host.invoke('openPdf', { id, nid: note.id }), /PDF program/);
+  picks.save = path.join(dir, 'x.md'); await host.invoke('export', { id, format: 'md', skip: [] }); assert.doesNotMatch(fs.readFileSync(picks.save, 'utf8'), /electric bill/);
+});
+test('notes are made, saved, deleted and brought back by request', async () => {
+  const { host } = setup(), { id } = await host.invoke('create', { title: 'A' }); await host.invoke('open', { id });
+  const { note } = await host.invoke('newNote', { id, kind: 'people' });
+  assert.deepEqual(await host.invoke('saveNote', { id, nid: note.id, note: { ...note, title: 'Teo', text: 'Twelve.' } }), { ok: true });
+  await host.invoke('trashNote', { id, nid: note.id }); assert.equal((await host.invoke('untrashNote', { id, nid: note.id, kind: 'people' })).note.text, 'Twelve.');
+  await assert.rejects(host.invoke('saveNote', { id, nid: note.id }));
 });

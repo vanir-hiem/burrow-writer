@@ -24,12 +24,13 @@ function createShell({ contents, window, dir, stateDir = dir, errlog, documents,
   const paper = ['US', 'CA', 'MX', 'PH', 'CL', 'CO'].includes(app.getLocaleCountryCode()) ? 'letter' : 'a4';
   const pick = {
     open: async () => (await dialog.showOpenDialog(window(), { title: 'Bring in a file', properties: ['openFile'], filters: [{ name: 'Word or Markdown', extensions: ['docx', 'doc', 'md', 'markdown', 'txt'] }] })).filePaths[0],
+    note: async () => (await dialog.showOpenDialog(window(), { title: 'Add a picture or PDF', properties: ['openFile'], filters: [{ name: 'Pictures and PDFs', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'pdf'] }] })).filePaths[0],
     save: async ({ name, ext, label }) => (await dialog.showSaveDialog(window(), { title: 'Export', defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: label, extensions: [ext] }] })).filePath,
     folder: async (from) => (await dialog.showOpenDialog(window(), { title: 'Where to keep your books', defaultPath: from, properties: ['openDirectory', 'createDirectory'] })).filePaths[0],
   };
   const host = createHost({
     config, store, errlog: log, http: core.createHttp({ userAgent: 'burrow-writer' }), version, paper, pick, documents, embedded, resume,
-    pdf: createPdf({ BrowserWindow, dir: app.getPath('temp'), paper }), show: (f) => shell.showItemInFolder(f),
+    pdf: createPdf({ BrowserWindow, dir: app.getPath('temp'), paper }), show: (f) => shell.showItemInFolder(f), openFile: (f) => shell.openPath(f),
   });
 
   let ready = false, answer = null, asked = null;

@@ -1,5 +1,12 @@
 # Changelog
 
+## New in 0.3.0:
+
+- Notes for people, places and research, in the list on the left. Each one is a blank page, kept as an ordinary file
+- Keep pictures and PDFs with your book. Pictures show in the app; PDFs open in the program you already use
+- Split view: a note, a picture or another scene beside the page you're writing
+- Find and replace across scenes, titles and notes. See every match first, untick any, and undo it afterwards (Ctrl+H)
+
 ## New in 0.2.0:
 
 - Corkboard: every scene is an index card. Edit it, add one, drag it to a new place or use its arrows

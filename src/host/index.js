@@ -25,7 +25,7 @@ const newer = (a, b) => {
 const shared = (config) => ({ ...config, save: (p) => { config.init(); return config.save(p); } });
 
 // embedded: the screens are inside another app, which sets the colours and brings new versions. resume(): a book to reopen.
-function createHost({ config, store, errlog, version, documents, pick, pdf, show, http, paper, embedded = false, resume = () => null }) {
+function createHost({ config, store, errlog, version, documents, pick, pdf, show, openFile, http, paper, embedded = false, resume = () => null }) {
   const root = () => config.get().folder || path.join(documents, 'Burrow Writer');
   const books = createBooks({ root });
   const settings = () => { const { window, ...s } = config.get(); return { ...s, folder: root(), fonts: FONTS, embedded }; };
@@ -60,6 +60,16 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
     newScene: ({ id }) => books.newScene(id),
     trash: ({ id, sid }) => books.trash(id, sid),
     untrash: ({ id, sid }) => ({ text: books.untrash(id, sid) }),
+    newNote: ({ id, kind }) => ({ note: books.newNote(id, kind) }),
+    saveNote: ({ id, nid, note }) => books.saveNote(id, nid, note),
+    trashNote: ({ id, nid }) => books.trashNote(id, nid),
+    untrashNote: ({ id, nid, kind }) => ({ note: books.untrashNote(id, nid, kind) }),
+    async addFile({ id }) { const f = await pick.note(); return f ? { note: books.addFile(id, f) } : { cancelled: true }; },
+    picture: ({ id, nid }) => ({ src: books.picture(id, nid) }),
+    async openPdf({ id, nid }) {
+      if (await openFile(books.pdfOf(id, nid))) throw new Error('Couldn’t open it. Check that this computer has a PDF program, or a web browser set to open PDFs.');
+      return { ok: true };
+    },
     snapshot: ({ id, sid, md, name }) => books.snapshot(id, sid, String(md), name),
     snapshots: ({ id, sid }) => books.snapshots(id, sid),
     backups: ({ id }) => ({ list: books.backups(id), folder: books.dirOf(id) }),

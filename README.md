@@ -7,6 +7,8 @@ as ordinary files you can open with anything.
 
 - **Chapters and scenes** you can drag into order, each with a note on what happens
 - **Corkboard and outline** to see the whole book as index cards or as a table, and **focus mode** for only the page
+- **People, places and research**: plain notes, pictures and PDFs, with a **split view** to keep one beside the page
+- **Find and replace** across the whole book, showing every match before anything changes
 - **Saves as you type**, keeps older copies of the whole book, and takes snapshots of a scene before a big rewrite
 - **Word goals**: words a day, words in the book, and a date to finish by. No streaks and no nagging
 - **Spelling** checked on your computer, with your own dictionary for names
@@ -30,11 +32,13 @@ A Mac version comes once the Windows one is finished.
 |---|---|
 | `scenes/` | Your writing, one Markdown file per scene |
 | `book.json` | The title, goals, and the order of chapters and scenes |
+| `notes/` | People, places and research: one Markdown file per note, with pictures and PDFs beside them |
 | `snapshots/` | Snapshots you took |
 | `backups/` | Copies of the whole book: the last ten, and one a day for two weeks |
-| `trash/` | Deleted scenes |
+| `trash/` | Deleted scenes and notes |
 
 To share a book or move it to another computer, copy its folder. Uninstalling the app leaves your books alone.
+Backups hold your scenes and notes, but not the pictures and PDFs, which the app never changes.
 Backups sit beside the book, so they won't survive a lost laptop: copy the folder somewhere else now and then.
 
 ## What goes over the internet

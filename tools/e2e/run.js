@@ -109,6 +109,48 @@ const checks = {
     assert.equal(await pull(), 0); assert.ok(await a.js("(e=>e.selectionEnd>e.selectionStart)(document.activeElement)"), 'text is selected'); await a.js('document.activeElement.blur()'); assert.equal(await pull(), 1, 'the card drags');
   },
 
+  async 'notes, pictures and split view'(open) {
+    const a = await open(); await sample(a); await a.size(1360, 860); const at = (kind) => path.join(book(a), 'notes', kind), titles = () => a.js("[...document.querySelectorAll('#tree [data-n] span')].map(e=>e.textContent)");
+    // a new person: name, Enter, text; saved as a file
+    await a.click('[data-list=notes]'); assert.deepEqual((await titles()).slice(0, 3), ['Gran', 'June Pell', 'Teo']); await a.click('[data-new=people]'); await a.until("document.activeElement.id==='ntitle'"); await a.type('Mr. Dayton'); await a.key('Enter'); await a.type('Keeps the dam.'); await saved(a);
+    const f = fs.readdirSync(at('people')).find(n => n.startsWith('mr-dayton-')); assert.equal(read(path.join(at('people'), f)), '# Mr. Dayton\n\nKeeps the dam.\n'); await shot(a, 'note');
+    // file it elsewhere, delete it, undo
+    await a.js("(()=>{const e=document.querySelector('#nkind');e.value='research';e.dispatchEvent(new Event('change',{bubbles:true}))})()"); await saved(a); assert.ok(fs.existsSync(path.join(at('research'), f)));
+    await a.click('[data-a=deleteNote]'); await a.until("document.querySelector('#toast button')"); assert.ok(!(await titles()).includes('Mr. Dayton')); assert.ok(fs.existsSync(path.join(book(a), 'trash', f))); await a.click('#toast button', 'Undo'); await a.until("document.querySelector('#ntitle')?.value==='Mr. Dayton'");
+    // a picture shows; a PDF opens outside
+    await a.click('#tree [data-n]', 'Map of the town'); await a.until("document.querySelector('.note img')?.naturalWidth"); await shot(a, 'picture');
+    const pdf = path.join(a.dir, 'Dam survey.pdf'); fs.writeFileSync(pdf, '%PDF-'); picks(a, { open: pdf }); await a.click('[data-a=addFile]'); await a.until("document.querySelector('#ntitle')?.value==='Dam survey'"); await a.click('[data-pdf]'); await wait(300); assert.match(read(path.join(a.dir, 'opened.txt')), /dam-survey-[a-z0-9]{6}\.pdf$/); await shot(a, 'pdf');
+    // beside the draft: type in the note, then on the page, and both save
+    await a.click('#tree [data-n]', 'June Pell'); await a.click('[data-a=besideThis]'); await a.click('#beside textarea'); await a.key('End', CTRL); await a.type(' Left-handed.'); await a.click('#ed p'); await a.key('End', CTRL); await a.type(' Tail.');
+    assert.match(await a.js("document.querySelector('#beside textarea').value"), /Left-handed\.$/); await saved(a); assert.ok(scenes(a).some(t => t.includes(' Tail.'))); assert.match(read(path.join(at('people'), fs.readdirSync(at('people')).find(n => n.startsWith('june-pell-')))), /Left-handed\.\n$/); await shot(a, 'split');
+    // another scene, read only; the one being written keeps up
+    const pickIt = (t) => a.js(`(()=>{const e=document.querySelector('#bpick');e.value=[...e.options].find(o=>o.text===${JSON.stringify(t)}).value;e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await pickIt('The house with the lamp'); assert.match(await a.js("document.querySelector('#beside .read').innerText"), /PELL/); assert.equal(await a.js("!!document.querySelector('#beside textarea,#beside [contenteditable]')"), false); await shot(a, 'split-scene');
+    await pickIt('Eleven feet down'); await a.click('#ed'); await a.key('End', CTRL); await a.type(' Again.'); await a.until("document.querySelector('#beside .read').innerText.includes('Again.')");
+    // wider with the keyboard and the mouse; focus hides it; Details takes its place
+    const wide = () => a.js("document.querySelector('#beside').offsetWidth"), w0 = await wide(); await a.js("document.querySelector('#split').focus()"); await a.key('ArrowLeft'); assert.equal(await wide(), w0 + 24);
+    const [x, y] = await a.js("(()=>{const r=document.querySelector('#split').getBoundingClientRect();return[r.x+6,r.y+200]})()"), m = (type, dx, buttons) => a.send('Input.dispatchMouseEvent', { type, x: x + dx, y, button: 'left', buttons, clickCount: 1 }); await m('mousePressed', 0, 1); await m('mouseMoved', 30, 1); await m('mouseMoved', 60, 1); await m('mouseReleased', 60, 0); assert.ok(await wide() < w0); await m('mouseMoved', -100, 0); assert.ok(await wide() < w0, 'let go');
+    await a.key('f', CTRL | SHIFT); assert.equal(await a.js("!!document.querySelector('#beside').offsetParent"), false); await a.key('Escape'); await a.click('#tools [data-a=panel]'); assert.deepEqual(await a.js("[document.querySelector('#beside').hidden,document.querySelector('#panel').hidden]"), [true, false]);
+    await a.click('#tools [data-a=split]'); await a.size(700, 800); await shot(a, 'split-narrow'); await a.click('#beside [data-a=split]'); await a.size(1360, 860);
+    // both versions survive a change outside; everything is there after starting again
+    if (await a.js("document.querySelector('#binder').hidden")) await a.click('[data-a=binder]'); await a.click('[data-list=notes]'); await a.click('#tree [data-n]', 'Teo'); const teo = path.join(at('people'), fs.readdirSync(at('people')).find(n => n.startsWith('teo-'))); fs.writeFileSync(teo, '# Teo\n\nThirteen.\n'); await a.click('#sheet textarea'); await a.key('End', CTRL); await a.type(' Tall.'); await a.until("[...document.querySelectorAll('#tree [data-n]')].some(e=>e.textContent.includes('Teo (changed outside)'))"); await saved(a);
+    assert.match(read(teo), /Tall\.\n$/); const all = (await titles()).sort(); assert.equal(await a.close(), true); const b = await open({ dir: a.dir }); await b.until("document.querySelector('[data-b]')"); await b.click('[data-b]'); await b.until("document.querySelector('#ed p')"); await b.size(1360, 860); await b.click('[data-list=notes]'); assert.deepEqual((await b.js("[...document.querySelectorAll('#tree [data-n] span')].map(e=>e.textContent)")).sort(), all);
+  },
+
+  async 'find and replace across the book'(open) {
+    const a = await open(); await sample(a); await a.size(1360, 860); const row = () => a.js("document.querySelectorAll('#hits input').length"), said = () => a.js("document.querySelector('#hits').innerText"), button = () => a.js("document.querySelector('#fr .btn').textContent");
+    await a.click('#ed p'); await a.key('End', CTRL); await a.type(' Gran’s spoon.'); await a.key('h', CTRL); assert.equal(await a.js('document.activeElement.id'), 'fr1'); assert.match(await said(), /Type a word/);
+    const before = scenes(a).join('').match(/\bGran\b/g).length; await a.type('Gran'); await a.key('Enter'); await a.type('Nana'); await wait(300); const n = await row(); assert.ok(n > before); assert.equal(await button(), `Replace ${n}`); assert.match(await said(), /\(title\)/); assert.match(await said(), /\(what happens\)/); assert.match(await said(), /Notes, /); await shot(a, 'replace');
+    await a.key('Enter'); assert.equal(await button(), `Replace ${n}`, 'Enter alone changes nothing'); assert.equal(await row(), n);
+    await a.click('#hits input'); assert.equal(await button(), `Replace ${n - 1}`); const backups = () => fs.readdirSync(path.join(book(a), 'backups')).filter(f => /^\d/.test(f)).length, had = backups();
+    await a.click('#fr .btn'); await a.until("document.querySelector('#toast button')"); assert.equal(await row(), 1); await saved(a); assert.ok(backups() > had, 'a copy was kept first'); assert.ok(scenes(a).join('').includes('Nana’s spoon')); assert.ok(JSON.stringify(list(a)).includes('What Nana won’t say'));
+    await a.click('#toast button', 'Undo'); await a.until("document.querySelectorAll('#hits input').length===" + n); await saved(a); assert.ok(!scenes(a).join('').includes('Nana')); assert.ok(!JSON.stringify(list(a)).includes('Nana'));
+    // undo leaves later writing alone
+    await a.click('#fr .btn'); await a.until("document.querySelector('#toast button')"); await a.click('[data-v=write]'); await a.click('#ed'); await a.key('End', CTRL); await a.type(' Later.'); await a.click('#toast button', 'Undo'); await a.until("document.querySelector('#toast').textContent.includes('except')"); assert.match(await text(a), /Nana’s spoon\. Later\.$/); await saved(a); assert.ok(JSON.stringify(list(a)).includes('What Gran won’t say'));
+    await a.click('[data-a=replace]'); await a.js("(()=>{const e=document.querySelector('#fr1');e.value='zzz';e.dispatchEvent(new Event('input',{bubbles:true}))})()"); await wait(200); assert.match(await said(), /isn’t in this book/); assert.equal(await a.js("document.querySelector('#fr .btn').disabled"), true);
+    await a.size(700, 800); await shot(a, 'replace-narrow');
+  },
+
   async 'files changed outside, a book open twice, and a folder that vanishes'(open) {
     const a = await open(); await newBook(a, 'Shared'); await a.type('mine'); await saved(a);
     const f = path.join(book(a), 'scenes', fs.readdirSync(path.join(book(a), 'scenes'))[0]);
@@ -159,8 +201,9 @@ const checks = {
     const a = await open({ dir }); await a.until("document.querySelector('[data-b]')"); const t0 = Date.now(); await a.click('[data-b]'); await a.until("document.querySelector('#ed p')", 15000); const opened = Date.now() - t0;
     await a.js("(()=>{window.gaps=[];let l=performance.now();(function f(n){gaps.push(n-l);l=n;requestAnimationFrame(f)})(l)})()"); await a.type('Quick brown words. '.repeat(8)); await wait(1200);
     const worst = await a.js('Math.max(...gaps.slice(2))'); await a.js("document.querySelector('#find').focus()"); const t1 = Date.now(); await a.type('breath'); const find = Date.now() - t1; await saved(a);
+    await a.click('[data-a=replace]'); const t2 = Date.now(); await a.type('the'); await a.until("document.querySelector('#hits b')"); const all = Date.now() - t2; await a.type('n'); await a.key('Backspace'); await a.click('#fr2'); await a.type('ye'); await wait(400); const t3 = Date.now(); await a.click('#fr .btn'); await a.until("document.querySelector('#toast button')", 20000); const swapped = Date.now() - t3;
     const words = await a.js("document.querySelectorAll('#tree small').length"); assert.equal(words, 150);
-    assert.ok(opened < 5000 && worst < 250, `opened ${opened}, worst frame ${worst}`); return `opens in ${opened} ms, slowest frame while typing ${Math.round(worst)} ms, find ${find} ms`;
+    assert.ok(opened < 5000 && worst < 250, `opened ${opened}, worst frame ${worst}`); return `opens in ${opened} ms, slowest frame while typing ${Math.round(worst)} ms, find ${find} ms, replace: search ${all} ms, change ${swapped} ms`;
   },
 };
 

@@ -2,6 +2,7 @@
 // Books on disk. A book is a folder of ordinary files:
 //   book.json                 order of chapters and scenes, goals, title
 //   scenes/<title>-<id>.md    the writing, one file per scene; the id ties it to book.json
+//   notes/<heading>/          people, places and research: see notes.js
 //   snapshots/<id>/, backups/, trash/
 // Rules: write crash-safe (burrow-core), never overwrite a file that changed outside the app, never delete writing.
 const fs = require('fs');
@@ -9,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { atomic } = require('burrow-core');
+const { createNotes } = require('./notes');
 
 const FORMAT = 1, ID = /^[a-z0-9]{6}$/, SCENE_FILE = /-([a-z0-9]{6})\.md$/, STALE = 2 * 60e3;
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -57,7 +59,7 @@ function clean(raw) {
 
 function createBooks({ root, now = Date.now, computer = os.hostname(), pid = process.pid }) {
   const me = crypto.randomBytes(8).toString('hex');
-  const opened = new Map(); // book id -> { index, texts }: what we last read from or wrote to disk
+  const opened = new Map(); // book id -> { index, texts, notes }: what we last read from or wrote to disk
 
   function dirOf(id) {
     if (typeof id !== 'string' || !id || /[\\/:]/.test(id) || /^\.+$/.test(id)) throw new Error('No such book.');
@@ -77,6 +79,7 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     patient(() => atomic.atomicWrite(file, data));
     try { if (fs.existsSync(`${file}.bak`)) { const to = path.join(dir, 'backups', 'last'); fs.mkdirSync(to, { recursive: true }); fs.renameSync(`${file}.bak`, path.join(to, path.basename(file))); } } catch { /* the save itself worked */ }
   }
+  const paper = createNotes({ put, newId, slug, patient });
   const pack = (book) => JSON.stringify(clean(book), null, 2) + '\n';
 
   // ---- the shelf ----
@@ -88,7 +91,8 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     }).sort((a, b) => b.at - a.at);
   }
   // chapters: [{ title, scenes: [{ title, text, synopsis, stage }] }]; without them, one empty chapter and scene.
-  function create({ title, author, color, target, chapters } = {}) {
+  // notes: [{ kind, title, text, ext, data }], ext and data for a picture.
+  function create({ title, author, color, target, chapters, notes = [] } = {}) {
     const base = safeName(title, 'Untitled novel'); let id = base;
     for (let n = 2; fs.existsSync(path.join(root(), id)); n++) id = `${base} ${n}`;
     const dir = path.join(root(), id);
@@ -97,6 +101,7 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     const book = clean({ title: str(title).trim(), author, color, target, chapters: from.map(c => ({ id: newId(), title: c.title, scenes: c.scenes.map(s => { const sid = newId(); texts.push([sid, s]); return { id: sid, title: s.title, synopsis: s.synopsis, stage: s.stage ?? (s.text ? 1 : 0) }; }) })) });
     fs.mkdirSync(path.join(dir, 'scenes'), { recursive: true });
     for (const [sid, s] of texts) put(dir, path.join(dir, 'scenes', `${slug(s.title) || 'scene'}-${sid}.md`), s.text || '');
+    for (const n of notes) paper.add(dir, n.kind, n);
     put(dir, path.join(dir, 'book.json'), pack(book));
     return id;
   }
@@ -154,12 +159,13 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
       texts[s.id] = patient(() => fs.readFileSync(files.get(s.id), 'utf8'));
     }
     if (!book.chapters.some(c => c.scenes.length)) { const s = { id: newId(), title: '', synopsis: '', stage: 0 }; put(dir, path.join(dir, 'scenes', `scene-${s.id}.md`), ''); book.chapters[0].scenes.push(s); texts[s.id] = ''; }
+    const { notes, raws } = paper.open(dir);
     lock(dir);
     const index = pack(book);
     if (text(file) !== index) put(dir, file, index);
-    opened.set(id, { index, texts: { ...texts } });
+    opened.set(id, { index, texts: { ...texts }, notes: raws });
     backup(id);
-    return { id, book, texts, notices };
+    return { id, book, texts, notes, notices };
   }
 
   // ---- saving ----
@@ -207,6 +213,22 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     return takeTheirs(id, sid);
   }
 
+  // ---- notes: people, places and research ----
+  const keepNote = (id, { note, raw }) => { mem(id).notes[note.id] = raw; return note; };
+  const newNote = (id, kind) => keepNote(id, paper.add(dirOf(id), kind, {}));
+  const addFile = (id, from) => keepNote(id, paper.addFile(dirOf(id), from));
+  const noted = (id, nid) => { const { notes } = mem(id); if (typeof nid !== 'string' || !Object.hasOwn(notes, nid)) throw new Error('That note is not in this book any more.'); return notes; };
+  // { ok, other }: other is the version found on disk, now a note of its own, if something outside had changed it.
+  function saveNote(id, nid, { kind, title, text: t } = {}) {
+    const dir = dirOf(id), notes = noted(id, nid); if (typeof t !== 'string') throw new Error('No text to save.');
+    const r = paper.save(dir, nid, notes[nid], { kind, title: str(title).replace(/\s+/g, ' ').trim(), text: t }); notes[nid] = r.raw;
+    return r.other ? { ok: true, other: keepNote(id, r.other) } : { ok: true };
+  }
+  function trashNote(id, nid) { const notes = noted(id, nid); paper.trash(dirOf(id), nid); delete notes[nid]; return { ok: true }; }
+  const untrashNote = (id, nid, kind) => keepNote(id, paper.untrash(dirOf(id), nid, kind));
+  const picture = (id, nid) => { noted(id, nid); return paper.picture(dirOf(id), nid); };
+  const pdfOf = (id, nid) => { noted(id, nid); return paper.pdf(dirOf(id), nid); };
+
   // ---- snapshots: one scene, kept by hand ----
   function snapshot(id, sid, md, name) {
     fileOf(id, sid);
@@ -224,7 +246,7 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
   // ---- backups: the whole book, made by itself ----
   const isBackup = (n) => /^\d{4}-\d\d-\d\d \d{6}$/.test(n);
   const backups = (id) => ls(path.join(dirOf(id), 'backups')).filter(isBackup).sort().reverse().map(name => ({ name, at: unstamp(name) }));
-  function contents(dir) { return JSON.stringify([text(path.join(dir, 'book.json')), ls(path.join(dir, 'scenes')).filter(f => SCENE_FILE.test(f)).sort().map(f => [f, text(path.join(dir, 'scenes', f))])]); }
+  function contents(dir) { return JSON.stringify([text(path.join(dir, 'book.json')), ls(path.join(dir, 'scenes')).filter(f => SCENE_FILE.test(f)).sort().map(f => [f, text(path.join(dir, 'scenes', f))]), paper.texts(dir)]); }
   function backup(id) {
     const dir = dirOf(id), all = path.join(dir, 'backups'), newest = backups(id)[0];
     if (newest && contents(path.join(all, newest.name)) === contents(dir)) return { made: false };
@@ -232,6 +254,7 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     const part = path.join(all, '.making'); fs.rmSync(part, { recursive: true, force: true }); fs.mkdirSync(path.join(part, 'scenes'), { recursive: true });
     fs.copyFileSync(path.join(dir, 'book.json'), path.join(part, 'book.json'));
     for (const f of ls(path.join(dir, 'scenes')).filter(n => SCENE_FILE.test(n))) fs.copyFileSync(path.join(dir, 'scenes', f), path.join(part, 'scenes', f));
+    paper.copyTo(dir, part);
     patient(() => fs.renameSync(part, path.join(all, stamp(t))));
     // Keep the 10 newest, and the last one of each of the 14 newest days.
     const keep = new Set(), days = new Set();
@@ -244,17 +267,19 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     if (!isBackup(name) || !fs.existsSync(path.join(from, 'book.json'))) throw new Error('That backup is not there any more.');
     // Read it all before the copy below thins old backups, this one maybe among them.
     const index = fs.readFileSync(path.join(from, 'book.json'), 'utf8'), scenes = ls(path.join(from, 'scenes')).map(f => [f, fs.readFileSync(path.join(from, 'scenes', f), 'utf8')]);
+    const notes = fs.existsSync(path.join(from, 'notes')) && paper.texts(from); // backups from before 0.3 have none, so they leave notes alone
     backup(id);
     const keep = new Set(scenes.map(([f]) => SCENE_FILE.exec(f)?.[1]));
     for (const [sid, f] of sceneFiles(dir)) if (!keep.has(sid)) trash(id, sid); else if (!scenes.some(([n]) => n === path.basename(f))) patient(() => fs.renameSync(f, path.join(dir, 'scenes', scenes.find(([n]) => n.endsWith(`-${sid}.md`))[0])));
     for (const [f, t] of scenes) put(dir, path.join(dir, 'scenes', f), t);
+    if (notes) paper.restore(dir, notes);
     put(dir, path.join(dir, 'book.json'), index);
     return open(id, { force: true });
   }
 
   // The open book as last saved.
   const read = (id) => { const m = mem(id); return { book: JSON.parse(m.index), texts: { ...m.texts } }; };
-  return { list, create, open, close, beat, saveScene, takeTheirs, saveBook, newScene, trash, untrash, snapshot, snapshots, backups, backup, restore, read, dirOf, openIds: () => [...opened.keys()] };
+  return { list, create, open, close, beat, saveScene, takeTheirs, saveBook, newScene, trash, untrash, newNote, addFile, saveNote, trashNote, untrashNote, picture, pdfOf, snapshot, snapshots, backups, backup, restore, read, dirOf, openIds: () => [...opened.keys()] };
 }
 
 module.exports = { createBooks, safeName };

@@ -9,9 +9,9 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
 
 ## Layout
 - `src/main.js`: the app's window. `src/shell.js`: menus, file pickers, spelling and saving before closing, shared with Burrow Owner's Writer tab. `src/preload.js`: the only bridge to the screens. `src/pdf.js`: PDF printing.
-- `src/host/`: Node side, no Electron. `books.js` files on disk, `docx.js` Word, `epub.js` ebooks, `zip.js` the container both use, `spell.js`, `index.js` everything the screens may ask for.
+- `src/host/`: Node side, no Electron. `books.js` files on disk, `notes.js` the notes folder (called only by `books.js`), `docx.js` Word, `epub.js` ebooks, `zip.js` the container both use, `spell.js`, `index.js` everything the screens may ask for.
 - `src/engine/`: the screens. No Electron and no Node: they only use `window.host`, so Burrow Owner can host them (it pins a version tag; keep `createShell` compatible or tell Owner).
-  `markdown.js` and `manuscript.js` run on both sides. `ui.js` and `ui.css` know nothing about books and will move into Burrow UI.
+  `markdown.js`, `manuscript.js` and `replace.js` run on both sides. `ui.js` and `ui.css` know nothing about books and will move into Burrow UI.
 - `vendor/prosemirror.js` is generated: see `tools/prosemirror/README.md`.
 
 ## Rules
@@ -19,6 +19,7 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
 - Never ships with, or depends on, Burrow Buddy.
 - Never lose writing: write through `put()` in `books.js`, never overwrite a file that changed outside, move to `trash/` instead of deleting, make a backup before restoring one.
 - The screens never send file paths; `books.js` checks every id.
+- Notes are not listed in `book.json`: the folder is the list, so older versions can open the book without losing them. Notes never count towards goals and are never exported.
 - `book.json` has a `format` number. Raise it, and convert old books, when its shape changes.
 - Gentle by design: no streaks, reminders or guilt. Plain words in every message, and say what to do next.
 - Any change to saving, backups, import or export needs a test.

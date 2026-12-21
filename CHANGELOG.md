@@ -2,6 +2,7 @@
 
 ## New in 0.1.1:
 
+- In a narrower window the formatting bar fits, instead of getting a scrollbar
 - Behind the scenes: the window code is its own piece, so another app can show the writing screens
 - If the disk is slow to answer when you close, the app now asks before closing instead of needing a second press
 

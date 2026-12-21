@@ -1,5 +1,10 @@
 # Changelog
 
+## New in 0.1.1:
+
+- Behind the scenes: the window code is its own piece, so another app can show the writing screens
+- If the disk is slow to answer when you close, the app now asks before closing instead of needing a second press
+
 ## New in 0.1.0:
 
 The first version.

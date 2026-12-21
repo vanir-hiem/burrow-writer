@@ -99,3 +99,19 @@ test('a book is put together in order, without unticked chapters', () => {
   const d = fromBook(book, { s1: 'x', s2: '', s3: 'y' }, ['bbbbbb']);
   assert.deepEqual(d.chapters.map(c => [c.title, c.scenes.length]), [['One', 2]]);
 });
+test('inside another app: it says so, and names the book to reopen once', async () => {
+  let resume = 'Mine';
+  const { host } = setup({ embedded: true, resume: () => { const r = resume; resume = null; return r; } });
+  const a = await host.invoke('shelf');
+  assert.equal(a.settings.embedded, true); assert.equal(a.resume, 'Mine');
+  assert.equal((await host.invoke('shelf')).resume, null);
+  assert.equal((await setup().host.invoke('shelf')).settings.embedded, false);
+});
+test('settings changed by the other app are kept when this one saves', async () => {
+  const { shared } = require('../src/host');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bwh-')), make = () => { const c = core.createConfig({ dir, defaults: DEFAULTS, cipher: core.plainCipher, allowPlain: true }); c.init(); return shared(c); };
+  const a = make(), b = make();
+  a.save({ words: ['Quill'] }); b.save({ size: 22 });
+  assert.deepEqual(b.get().words, ['Quill']);
+  assert.equal(make().get().size, 22);
+});

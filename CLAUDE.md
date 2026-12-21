@@ -8,9 +8,9 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
 - Installer: `tools/release/build-installer.sh`. The Release workflow builds it from a `v*` tag as a pre-release; install and try it, then make it the latest release.
 
 ## Layout
-- `src/main.js`: window, menus, file pickers. `src/preload.js`: the only bridge to the screens. `src/pdf.js`: PDF printing.
+- `src/main.js`: the app's window. `src/shell.js`: menus, file pickers, spelling and saving before closing, shared with Burrow Owner's Writer tab. `src/preload.js`: the only bridge to the screens. `src/pdf.js`: PDF printing.
 - `src/host/`: Node side, no Electron. `books.js` files on disk, `docx.js` and `zip.js` Word, `spell.js`, `index.js` everything the screens may ask for.
-- `src/engine/`: the screens. No Electron and no Node: they only use `window.host`, so Burrow Owner can host them later.
+- `src/engine/`: the screens. No Electron and no Node: they only use `window.host`, so Burrow Owner can host them (it pins a version tag; keep `createShell` compatible or tell Owner).
   `markdown.js` and `manuscript.js` run on both sides. `ui.js` and `ui.css` know nothing about books and will move into Burrow UI.
 - `vendor/prosemirror.js` is generated: see `tools/prosemirror/README.md`.
 

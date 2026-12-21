@@ -356,12 +356,12 @@ ${view === 'write' ? `<button data-a="binder" aria-pressed="${show.binder}">Chap
       const pick = (id, label, field, list, now) => `<label for="${id}">${label}</label><select id="${id}" name="${field}">${list.map(([k, t]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const r = await ask({
         title: 'Settings', actions: [['ok', 'Save settings'], ['', 'Cancel']],
-        body: `${pick('s1', 'Light or dark', 'theme', [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}${pick('s2', 'Writing font', 'font', s.fonts.map(f => [f, f]), s.font)}
+        body: `${s.embedded ? '' : pick('s1', 'Light or dark', 'theme', [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}${pick('s2', 'Writing font', 'font', s.fonts.map(f => [f, f]), s.font)}
 <label for="s3">Text size</label><input id="s3" name="size" type="number" min="14" max="30" value="${s.size}">
-<label class="check" style="margin-top:14px"><input type="checkbox" name="spelling"${s.spelling ? ' checked' : ''}> Underline spelling mistakes (checked on this computer)</label><label class="check"><input type="checkbox" name="updates"${s.updates ? ' checked' : ''}> Look for new versions once a day</label>
+<label class="check" style="margin-top:14px"><input type="checkbox" name="spelling"${s.spelling ? ' checked' : ''}> Underline spelling mistakes (checked on this computer)</label>${s.embedded ? '' : `<label class="check"><input type="checkbox" name="updates"${s.updates ? ' checked' : ''}> Look for new versions once a day</label>`}
 <details><summary>Your dictionary</summary><textarea name="words" rows="5" aria-label="Words you added, one per line">${esc(s.words.join('\n'))}</textarea><p class="mute">One word per line. Names from your book are good ones to add.</p></details>
 <details><summary>Keyboard shortcuts</summary><dl class="keys">${keys.map(([k, t]) => `<dt><kbd>${k}</kbd></dt><dd>${t}</dd>`).join('')}</dl></details>
-<details><summary>Books folder and version</summary><p>${esc(s.folder)}</p><p>Version ${esc(shelf.version)}</p><div class="row"><button type="button" class="line" data-v="folder">Change folder</button><button type="button" class="line" data-v="check">Check for a new version</button></div></details>
+<details><summary>Books folder and version</summary><p>${esc(s.folder)}</p><p>Version ${esc(shelf.version)}</p><div class="row"><button type="button" class="line" data-v="folder">Change folder</button>${s.embedded ? '' : '<button type="button" class="line" data-v="check">Check for a new version</button>'}</div></details>
 ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll" tabindex="0"><table><tbody>${probs.map(p => `<tr><td>${esc(p.where)}: ${esc(p.msg)}</td><td>${esc(when(p.last))}</td></tr>`).join('')}</tbody></table></div><div class="row"><button type="button" class="line" data-v="clear">Clear the list</button></div></details>` : ''}`,
       });
       if (!r.action) return;
@@ -470,5 +470,5 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
   addEventListener('error', (e) => host.problem(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
   addEventListener('unhandledrejection', (e) => host.problem(e.reason?.message || e.reason));
 
-  run(async () => { shelf = await host.invoke('shelf'); theme(shelf.settings.theme); draw(); });
+  run(async () => { shelf = await host.invoke('shelf'); theme(shelf.settings.theme); draw(); if (shelf.books.some(b => b.id === shelf.resume)) await openBook(shelf.resume); });
 }());

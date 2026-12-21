@@ -1,8 +1,11 @@
 {
   "name": "burrow-writer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A free, open-source writing app for novels. Your books are ordinary files, it works offline, and there is no AI in it.",
   "main": "src/main.js",
+  "files": [
+    "src"
+  ],
   "scripts": {
     "start": "electron .",
     "test": "node --test"

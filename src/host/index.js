@@ -20,10 +20,14 @@ const newer = (a, b) => {
   return false;
 };
 
-function createHost({ config, store, errlog, version, documents, pick, pdf, show, http, paper }) {
+// Burrow Writer and an app that hosts its screens share one settings file, so read it again before each change.
+const shared = (config) => ({ ...config, save: (p) => { config.init(); return config.save(p); } });
+
+// embedded: the screens are inside another app, which sets the colours and brings new versions. resume(): a book to reopen.
+function createHost({ config, store, errlog, version, documents, pick, pdf, show, http, paper, embedded = false, resume = () => null }) {
   const root = () => config.get().folder || path.join(documents, 'Burrow Writer');
   const books = createBooks({ root });
-  const settings = () => { const { window, ...s } = config.get(); return { ...s, folder: root(), fonts: FONTS }; };
+  const settings = () => { const { window, ...s } = config.get(); return { ...s, folder: root(), fonts: FONTS, embedded }; };
   const shelf = () => ({ books: books.list(), settings: settings(), version, latest: newer(store.get('latest'), version) ? store.get('latest') : null });
   const closeAll = () => books.openIds().forEach(id => books.close(id));
 
@@ -44,7 +48,7 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
   }
 
   const ops = {
-    shelf, checkUpdate,
+    shelf: () => ({ ...shelf(), resume: resume() }), checkUpdate,
     create: ({ title, author, color }) => { if (author) config.save({ author: String(author).slice(0, 300) }); return { id: books.create({ title, author, color }) }; },
     sample: () => ({ id: books.create(require('./sample')) }),
     open: ({ id, force }) => books.open(id, { force: force === true }),
@@ -115,4 +119,4 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
   return { invoke, books, dailyCheck, closeAll, settings, releases: `https://github.com/${REPO}/releases/latest` };
 }
 
-module.exports = { createHost, DEFAULTS, newer };
+module.exports = { createHost, shared, DEFAULTS, newer };

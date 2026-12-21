@@ -1,4 +1,5 @@
 # Run it from GitHub: Actions, Release, Run workflow (builds the version in package.json), or push a v* tag.
+# It publishes a pre-release, which the app and the "latest" link ignore. Install and try it, then untick "pre-release" on GitHub.
 name: Release
 on:
   push:
@@ -31,4 +32,4 @@ jobs:
         run: |
           awk -v v="$V" '$0 ~ "^## New in "v":" {f=1; next} /^## New in / {f=0} f' CHANGELOG.md > notes.md
           printf '\nSHA-256: %s\n' "$(cut -d' ' -f1 "out/Burrow-Writer-Setup-$V.exe.sha256")" >> notes.md
-          gh release create "v$V" --target "$GITHUB_SHA" out/* --title "$V" --notes-file notes.md
+          gh release create "v$V" --prerelease --target "$GITHUB_SHA" out/* --title "$V" --notes-file notes.md

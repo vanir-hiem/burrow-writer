@@ -5,7 +5,7 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
 
 - Run: `npm install`, `npm start`. `BURROW_USER_DATA=<folder>` and `BURROW_DOCUMENTS=<folder>` use throwaway folders. Never test on real books.
 - Check: `npm test`, then `node tools/e2e/run.js [screenshot folder]`, which drives the real app (Windows, under a minute).
-- Installer: `tools/release/build-installer.sh`; releases are built by the Release workflow from a `v*` tag.
+- Installer: `tools/release/build-installer.sh`. The Release workflow builds it from a `v*` tag as a pre-release; install and try it, then make it the latest release.
 
 ## Layout
 - `src/main.js`: window, menus, file pickers. `src/preload.js`: the only bridge to the screens. `src/pdf.js`: PDF printing.

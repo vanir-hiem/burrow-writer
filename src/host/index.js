@@ -5,13 +5,14 @@ const fs = require('fs');
 const path = require('path');
 const { createBooks, safeName } = require('./books');
 const docx = require('./docx');
+const epub = require('./epub');
 const markdown = require('../engine/markdown');
 const manuscript = require('../engine/manuscript');
 
 const REPO = 'vanir-hiem/burrow-writer';
 const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Atkinson Hyperlegible', 'Courier New'];
 const DEFAULTS = { theme: 'system', font: FONTS[0], size: 19, spelling: true, updates: true, folder: '', words: [], window: null, tipsDone: false, author: '' };
-const FORMATS = { word: ['docx', 'Word document'], pdf: ['pdf', 'PDF'], md: ['md', 'Markdown'] };
+const FORMATS = { word: ['docx', 'Word document'], pdf: ['pdf', 'PDF'], md: ['md', 'Markdown'], epub: ['epub', 'Ebook'] };
 
 const newer = (a, b) => {
   const x = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(a || ''), y = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(b || '');
@@ -84,7 +85,7 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
       const file = await pick.save({ name: `${safeName(book.title, 'Untitled novel')}.${ext}`, ext, label });
       if (!file) return { cancelled: true };
       if (!path.relative(dir, path.resolve(file)).startsWith('..') && path.parse(dir).root === path.parse(path.resolve(file)).root) throw new Error('That is the folder Burrow Writer keeps this book in. Pick somewhere else for the export.');
-      const data = format === 'word' ? docx.write(d, lk, { paper }) : format === 'pdf' ? await pdf(d, lk) : manuscript.toMarkdown(d);
+      const data = format === 'word' ? docx.write(d, lk, { paper }) : format === 'pdf' ? await pdf(d, lk) : format === 'epub' ? epub.write(d) : manuscript.toMarkdown(d);
       try { fs.writeFileSync(file, data); } catch (e) {
         throw new Error(['EBUSY', 'EPERM', 'EACCES'].includes(e.code) ? 'Couldn’t save there. If the file is open in another program, close it and try again.' : `Couldn’t save the file (${e.code || e.message}).`);
       }

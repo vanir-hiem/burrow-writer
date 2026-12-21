@@ -51,6 +51,14 @@ test('PDF and Markdown export, leaving out unticked chapters', async () => {
   picks.save = path.join(dir, 'x.pdf'); await host.invoke('export', { id, format: 'pdf', skip: [] });
   assert.equal(fs.readFileSync(picks.save, 'utf8'), 'PDF Low Water');
 });
+test('ebook export', async () => {
+  const { dir, host, picks } = setup();
+  const { id } = await host.invoke('sample'); const { book } = await host.invoke('open', { id });
+  picks.save = path.join(dir, 'x.epub'); await host.invoke('export', { id, format: 'epub', skip: [book.chapters[0].id] });
+  assert.equal(picks.asked.name, 'Low Water.epub');
+  const z = require('../src/host/zip').read(fs.readFileSync(picks.save));
+  assert.match(z.get('OEBPS/chapter-1.xhtml').toString(), /Main Street/); assert.ok(!z.names.includes('OEBPS/chapter-3.xhtml'));
+});
 test('exporting into the book’s own folder of scenes is refused', async () => {
   const { host, picks } = setup();
   const { id } = await host.invoke('sample'); await host.invoke('open', { id });

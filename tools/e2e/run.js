@@ -75,6 +75,40 @@ const checks = {
     await a.size(700, 800); await shot(a, 'narrow'); return a;
   },
 
+  async 'corkboard, outline and focus mode'(open) {
+    const a = await open(); await sample(a); await a.size(1360, 860);
+    const cards = (c) => a.js(`[...document.querySelectorAll('.cards')][${c}].querySelectorAll('.ic input').length`), names = () => a.js("[...document.querySelectorAll('.ic input')].map(e=>e.value)");
+    // typing on the page, then straight to the board: nothing is lost, and undo is still there afterwards
+    await a.click('#ed p'); await a.key('End', CTRL); await a.type(' Tail.'); await a.click('[data-v=board]'); await a.until("document.querySelector('.ic')"); await saved(a); assert.ok(scenes(a).some(t => t.includes(' Tail.')));
+    await shot(a, 'board');
+    // a card is the scene: its title and note
+    await a.click('.ic input'); await a.key('End'); await a.type('!'); await a.click('.ic textarea'); await a.key('End', CTRL); await a.type(' Noted.'); await saved(a);
+    const s0 = list(a).chapters[0].scenes[0]; assert.match(s0.title, /!$/); assert.match(s0.synopsis, / Noted\.$/); assert.equal(await a.js("document.querySelector('#tree [data-s] span').textContent"), s0.title);
+    // move with the buttons, across chapters too, keeping the keyboard where it was
+    const [one, two] = await names(); await a.click('.ic [data-mv="1"]'); assert.deepEqual((await names()).slice(0, 2), [two, one]); assert.equal(await a.js("document.activeElement.closest('.ic').querySelector('input').value"), one);
+    const n0 = await cards(0), n1 = await cards(1); for (let k = 0; k < n0 - 1; k++) await a.key('Enter'); assert.deepEqual([await cards(0), await cards(1)], [n0 - 1, n1 + 1]);
+    // drag it back in front of the first card
+    await a.js(`(()=>{const r=[...document.querySelectorAll('.ic')],from=r.find(e=>e.querySelector('input').value===${JSON.stringify(one)}),to=r[0],dt=new DataTransfer(),b=to.getBoundingClientRect(),f=(t,e)=>t.dispatchEvent(new DragEvent(e,{bubbles:true,cancelable:true,dataTransfer:dt,clientX:b.left+2,clientY:b.bottom-2}));f(from,'dragstart');f(to,'dragover');f(to,'drop');f(from,'dragend')})()`);
+    assert.equal((await names())[0], one); await saved(a); assert.equal(list(a).chapters[0].scenes[0].title, one);
+    // a new card at the end of a chapter
+    await a.click('.addc'); await a.until("document.activeElement.matches('.ic input')&&!document.activeElement.value"); await a.type('Fresh card'); await saved(a); assert.equal(list(a).chapters[0].scenes.at(-1).title, 'Fresh card');
+    // outline
+    await a.click('[data-v=outline]'); const rows = await a.js("[...document.querySelectorAll('#outline tbody tr')].map(r=>r.innerText)"); assert.equal(rows.length, 3 + scenes(a).length + 1); assert.match(rows.at(-1), /^Whole book/); await shot(a, 'outline');
+    await a.click('#outline [data-s]', one); await a.until("document.querySelector('#ed .ProseMirror')"); assert.match(await text(a), /Tail\./); await a.key('z', CTRL); assert.doesNotMatch(await text(a), /Tail/);
+    // focus: only the page, and words still save
+    await a.click('#tools [data-a=focus]'); const seen = () => a.js("['#top','#binder','#tools','#panel','#stat','#stitle','#ed'].filter(s=>document.querySelector(s)?.offsetParent)"); assert.deepEqual(await seen(), ['#stitle', '#ed']); await a.type(' Quietly.'); await shot(a, 'focus');
+    await a.key('Escape'); assert.ok((await seen()).includes('#top')); await saved(a); assert.ok(scenes(a).some(t => t.includes('Quietly.')));
+    await a.key('f', CTRL | SHIFT); assert.deepEqual(await seen(), ['#stitle', '#ed']);
+    // a failed save must show, even here
+    const here = book(a); fs.renameSync(here, `${here}-away`); await a.type(' More.'); await a.until("document.querySelector('#stat .bad')?.offsetParent"); fs.renameSync(`${here}-away`, here); await a.until("!document.querySelector('#stat').offsetParent", 9000);
+    await a.key('f', CTRL); assert.equal(await a.js('document.activeElement.id'), 'find'); a.expected = /./;
+    await a.size(700, 800); await a.click('[data-v=board]'); assert.equal(await a.js("document.querySelector('#binder').hidden"), true); await shot(a, 'board-narrow'); await a.click('[data-v=outline]'); await shot(a, 'outline-narrow');
+    // with a real mouse: editing a title selects text, and an untouched card drags by its title (last, as the drag is never dropped)
+    await a.click('[data-v=board]'); await a.send('Input.setInterceptDrags', { enabled: true }); await a.js("window.drags=0;document.addEventListener('dragstart',()=>drags++);document.querySelectorAll('.ic input')[1].focus()");
+    const pull = async () => { const [x, y] = await a.js("(()=>{const r=document.querySelectorAll('.ic input')[1].getBoundingClientRect();return[r.x+20,r.y+r.height/2]})()"), m = (type, dx, buttons) => a.send('Input.dispatchMouseEvent', { type, x: x + dx, y, button: 'left', buttons, clickCount: 1 }); await m('mousePressed', 0, 1); for (const d of [8, 20, 60]) await m('mouseMoved', d, 1); await m('mouseReleased', 60, 0); return a.js('drags'); };
+    assert.equal(await pull(), 0); assert.ok(await a.js("(e=>e.selectionEnd>e.selectionStart)(document.activeElement)"), 'text is selected'); await a.js('document.activeElement.blur()'); assert.equal(await pull(), 1, 'the card drags');
+  },
+
   async 'files changed outside, a book open twice, and a folder that vanishes'(open) {
     const a = await open(); await newBook(a, 'Shared'); await a.type('mine'); await saved(a);
     const f = path.join(book(a), 'scenes', fs.readdirSync(path.join(book(a), 'scenes'))[0]);
@@ -87,12 +121,12 @@ const checks = {
     a.expected = /./; // the vanished folder is recorded as a problem on purpose
   },
 
-  async 'export to Word, PDF and Markdown, and import, through the real file windows’ answers'(open) {
+  async 'export to Word, PDF, Markdown and ebook, and import, through the real file windows’ answers'(open) {
     const a = await open(); await sample(a); const out = path.join(a.dir, 'out'); fs.mkdirSync(out);
-    for (const [k, ext] of [['word', 'docx'], ['pdf', 'pdf'], ['md', 'md']]) for (const look of k === 'md' ? ['ms'] : ['ms', 'book']) {
+    for (const [k, ext] of [['word', 'docx'], ['pdf', 'pdf'], ['md', 'md'], ['epub', 'epub']]) for (const look of k === 'md' || k === 'epub' ? ['ms'] : ['ms', 'book']) {
       const file = path.join(out, `${look}.${ext}`); picks(a, { save: file });
       if (!(await a.js("!!document.querySelector('#export')"))) await a.click('[data-a=export]');
-      await a.click(`[value=${k}]`); if (k !== 'md') await a.js(`(()=>{const e=document.querySelector('#look');e.value='${look}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+      await a.click(`[value=${k}]`); assert.equal(await a.js("document.querySelector('#looks').hidden"), k === 'md' || k === 'epub'); if (k === 'epub') await shot(a, 'export-ebook'); if (k === 'word' || k === 'pdf') await a.js(`(()=>{const e=document.querySelector('#look');e.value='${look}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
       await a.click('#export .btn'); for (let n = 0; n < 200 && !fs.existsSync(file); n++) await wait(50); await a.until("!document.querySelector('#export .btn').disabled", 15000);
     }
     assert.equal(fs.readFileSync(path.join(out, 'ms.pdf')).subarray(0, 5).toString(), '%PDF-'); assert.match(read(path.join(out, 'ms.md')), /^# Low Water\n\n## The steeple/);

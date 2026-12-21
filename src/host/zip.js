@@ -29,12 +29,13 @@ function read(buf, limit = 200e6) {
   return { names: [...parts.keys()], get };
 }
 
+// store: keep a file as it is, uncompressed (ebooks need their first file that way)
 function write(files) {
   const body = [], index = []; let at = 0;
   for (const f of files) {
-    const name = Buffer.from(f.name), data = Buffer.from(f.data), packed = zlib.deflateRawSync(data);
+    const name = Buffer.from(f.name), data = Buffer.from(f.data), packed = f.store ? data : zlib.deflateRawSync(data);
     const h = Buffer.alloc(26); // shared by both headers: version, flags (UTF-8 names), method, time, date, crc, sizes, name length
-    h.writeUInt16LE(20, 0); h.writeUInt16LE(0x800, 2); h.writeUInt16LE(8, 4); h.writeUInt16LE(0, 6); h.writeUInt16LE(0x21, 8);
+    h.writeUInt16LE(20, 0); h.writeUInt16LE(0x800, 2); h.writeUInt16LE(f.store ? 0 : 8, 4); h.writeUInt16LE(0, 6); h.writeUInt16LE(0x21, 8);
     h.writeUInt32LE(crc32(data), 10); h.writeUInt32LE(packed.length, 14); h.writeUInt32LE(data.length, 18); h.writeUInt16LE(name.length, 22);
     body.push(Buffer.from('PK\x03\x04'), h, name, packed);
     const tail = Buffer.alloc(14); tail.writeUInt32LE(at, 10);

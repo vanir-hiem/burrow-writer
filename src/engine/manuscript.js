@@ -40,9 +40,9 @@
     ...c.scenes.filter(s => s.length).flatMap((s, k) => [...(k ? [{ type: 'break' }] : []), ...s.map(b => (b.type === 'h' ? { ...b, level: 3 } : b))])])]);
 
   const esc = (s) => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-  const inline = (runs) => runs.map(r => { let h = esc(r.t).replace(/\n/g, '<br>'); if (r.i) h = `<em>${h}</em>`; if (r.b) h = `<strong>${h}</strong>`; return h; }).join('');
+  const inline = (runs) => runs.map(r => { let h = esc(r.t).replace(/\n/g, '<br/>'); if (r.i) h = `<em>${h}</em>`; if (r.b) h = `<strong>${h}</strong>`; return h; }).join('');
   const brk = (mark) => `<p class="brk">${mark}</p>`;
-  const sceneHtml = (s, mark) => s.map(b => (b.type === 'break' ? brk(mark) : b.type === 'h' ? `<h3>${inline(b.runs)}</h3>` : `<p>${inline(b.runs) || '<br>'}</p>`)).join('');
+  const sceneHtml = (s, mark) => s.map(b => (b.type === 'break' ? brk(mark) : b.type === 'h' ? `<h3>${inline(b.runs)}</h3>` : `<p>${inline(b.runs) || '<br/>'}</p>`)).join('');
   const toHtml = (book, mark = '* * *') => book.chapters.map(c => `<section><h2>${esc(c.title)}</h2>${c.scenes.filter(s => s.length).map(s => sceneHtml(s, mark)).join(brk(mark))}</section>`).join('');
   return { split, fromBook, toMarkdown, toHtml, esc };
 }));

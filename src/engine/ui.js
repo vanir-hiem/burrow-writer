@@ -1,6 +1,7 @@
 'use strict';
-// Shared pieces with no knowledge of books: escaping, dialogs, messages, theme. Kept apart so they can move into Burrow UI.
+// Shared pieces with no knowledge of books: escaping, dialogs, messages, the look.
 (function () {
+  const BurrowUI = window.BurrowUI;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
   // ask({ title, body, actions: [[value, label], ...], ready }) -> { action, ...fields by name }, or { action: null } if dismissed.
@@ -9,8 +10,8 @@
   function ask(o) {
     const next = queue.then(() => new Promise((done) => {
       const d = document.createElement('dialog');
-      d.setAttribute('aria-labelledby', 'dlg-title'); d.classList.toggle('wide', !!o.wide);
-      d.innerHTML = `<form method="dialog"><h2 id="dlg-title">${esc(o.title)}</h2>${o.body || ''}<div class="row">${o.actions.map(([v, t], k) => `<button class="${k ? 'line' : 'btn'}" value="${esc(v)}">${esc(t)}</button>`).join('')}</div></form>`;
+      d.setAttribute('aria-labelledby', 'dlg-title'); d.className = `bu-pop${o.wide ? ' wide' : ''}`;
+      d.innerHTML = `<form method="dialog"><h2 id="dlg-title">${esc(o.title)}</h2>${o.body || ''}<div class="row">${o.actions.map(([v, t], k) => `<button class="${k ? 'bu-btn2' : 'bu-btn'}" value="${esc(v)}">${esc(t)}</button>`).join('')}</div></form>`;
       document.body.append(d);
       let action = null;
       d.querySelector('form').addEventListener('submit', (e) => { action = e.submitter?.value ?? o.actions[0][0]; });
@@ -21,7 +22,7 @@
         d.remove(); done({ ...fields, action: action === '' ? null : action });
       });
       d.showModal();
-      const first = d.querySelector('[autofocus],input,select,textarea') || d.querySelector('.btn');
+      const first = d.querySelector('[autofocus],input,select,textarea') || d.querySelector('.bu-btn');
       first.focus(); if (first.select) first.select();
       o.ready?.(d);
     }));
@@ -32,12 +33,26 @@
   let timer;
   function toast(text, label, act) {
     document.querySelector('#toast')?.remove(); clearTimeout(timer);
-    const t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); t.append(text);
-    if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { t.remove(); act(); }; t.append(b); }
+    const t = document.createElement('div'); t.id = 'toast'; t.className = 'bu-msg'; t.setAttribute('role', 'status'); t.append(text);
+    if (label) { const b = document.createElement('button'); b.className = 'bu-btn2'; b.textContent = label; b.onclick = () => { t.remove(); act(); }; t.append(b); }
     document.body.append(t);
     timer = setTimeout(() => t.remove(), label ? 9000 : 4000);
   }
 
-  const theme = (t) => { document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : ''; };
-  window.UI = { esc, ask, toast, theme };
+  // The look: skin, movement, and light or dark for the two skins that have both. Kept for the next start, so the right colours show at once.
+  function look(o) {
+    const html = document.documentElement;
+    if (o.skin) localStorage.setItem('skin', BurrowUI.setSkin(o.skin));
+    html.dataset.theme = o.theme === 'light' || o.theme === 'dark' ? o.theme : '';
+    html.classList.toggle('ink', o.colour === '#000000');
+    BurrowUI.start({ wave: o.wave, magnetic: o.magnetic, colour: o.colour, pull: '.bu-btn,.bu-btn2,.bu-tab:not(#tree *)' });
+  }
+  BurrowUI.setSkin(localStorage.getItem('skin') || 'notebook');
+  // While someone writes, everything holds still, even with the pointer resting on a button. Moving the pointer brings it back.
+  document.addEventListener('keydown', (e) => {
+    const html = document.documentElement; if ('buStill' in html.dataset || !e.target.closest?.('[data-bu-still]')) return;
+    html.dataset.buStill = ''; html.dispatchEvent(new PointerEvent('pointerleave'));
+  });
+  document.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) delete document.documentElement.dataset.buStill; });
+  window.UI = { esc, ask, toast, look };
 }());

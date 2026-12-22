@@ -28,7 +28,7 @@ async function start({ dir = temp(), docs = path.join(dir, 'docs'), shell = fals
     else if (d.method === 'Log.entryAdded' && d.params.entry.level === 'error') errors.push(d.params.entry.text);
   };
   const send = (method, params = {}) => new Promise((r, no) => { const id = ++n, late = setTimeout(() => no(new Error(`No answer to ${method} ${(params.expression || '').slice(0, 80)}`)), 10e3); waiting.set(id, (d) => (clearTimeout(late), d.error ? no(new Error(d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params })); });
-  await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+  await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable'); await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const js = async (code) => { const r = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
   const until = async (code, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(40)) if (await js(`!!(${code})`)) return true; throw new Error(`Waited ${ms} ms for: ${code}`); };
   const KEYS = { Enter: 13, Backspace: 8, Escape: 27, ArrowUp: 38, ArrowDown: 40, End: 35, Home: 36 };
@@ -44,9 +44,10 @@ async function start({ dir = temp(), docs = path.join(dir, 'docs'), shell = fals
     for (const t of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x: at[0], y: at[1], button: 'left', clickCount: 1 });
     await wait(60);
   };
+  const move = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   const shot = async (file) => fs.writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   const size = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  return { dir, child, gone, errors, send, js, until, key, type, click, shot, size, books: path.join(docs, 'Burrow Writer'), kill: async () => { child.kill('SIGKILL'); await gone; }, close: async () => { fs.writeFileSync(path.join(dir, 'close'), ''); return Promise.race([gone.then(() => true), wait(8000).then(() => false)]); } };
+  return { dir, child, gone, errors, send, js, until, key, type, click, move, shot, size, books: path.join(docs, 'Burrow Writer'), kill: async () => { child.kill('SIGKILL'); await gone; }, close: async () => { fs.writeFileSync(path.join(dir, 'close'), ''); return Promise.race([gone.then(() => true), wait(8000).then(() => false)]); } };
 }
 
 module.exports = { start, temp, wait };

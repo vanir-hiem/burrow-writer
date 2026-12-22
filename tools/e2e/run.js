@@ -75,6 +75,23 @@ const checks = {
     await a.size(700, 800); await shot(a, 'narrow'); return a;
   },
 
+  async 'skins: shown while you pick, put back by Cancel, kept by Save, and still while you write'(open) {
+    let a = await open(); await sample(a); await a.size(1360, 860); const skin = () => a.js('document.documentElement.dataset.buSkin');
+    const pick = (id) => a.js(`(()=>{const e=document.querySelector('#s0');e.value='${id}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    assert.equal(await skin(), 'notebook'); await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), false);
+    await pick('midnight'); assert.equal(await skin(), 'midnight'); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), true); await press(a, 'Cancel'); await wait(100); assert.equal(await skin(), 'notebook');
+    const at = await a.js("(()=>{const r=document.querySelector('[data-a=focus]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()"), ring = () => a.js("document.querySelector('#bu-ring').style.display==='block'");
+    await a.click('#ed'); await a.move(at[0] - 3, at[1]); await a.move(...at); await a.until("document.querySelector('#bu-ring').style.display==='block'"); await a.type('x'); await a.key('End'); await wait(500); assert.equal(await ring(), false, 'nothing moves while you write');
+    await a.move(at[0] - 60, at[1]); await a.move(...at); await a.until("document.querySelector('#bu-ring').style.display==='block'");
+    for (const id of await a.js('Object.keys(BurrowUI.SKINS)')) {
+      await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); await pick(id); await shot(a, `skin-${id}-settings`); await press(a, 'Save settings'); await a.until("!document.querySelector('dialog')"); assert.equal(await skin(), id);
+      if (shots) for (const v of ['write', 'board', 'outline']) { await a.click(`[data-v=${v}]`); await shot(a, `skin-${id}-${v}`); }
+      if (shots) { await a.click('[data-a=export]'); await shot(a, `skin-${id}-export`); await a.click('[data-a=write]'); }
+    }
+    await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); await pick('lilac'); await a.js("document.querySelector('[name=wave]').click()"); await press(a, 'Save settings'); await a.until("!document.documentElement.classList.contains('bu-waves')");
+    await saved(a); await a.close(); a = await open({ dir: a.dir }); await a.until("document.querySelector('#nt')"); assert.equal(await skin(), 'lilac'); assert.equal(await a.js("document.documentElement.classList.contains('bu-waves')"), false); await shot(a, 'skin-lilac-shelf');
+  },
+
   async 'corkboard, outline and focus mode'(open) {
     const a = await open(); await sample(a); await a.size(1360, 860);
     const cards = (c) => a.js(`[...document.querySelectorAll('.cards')][${c}].querySelectorAll('.ic input').length`), names = () => a.js("[...document.querySelectorAll('.ic input')].map(e=>e.value)");
@@ -138,16 +155,16 @@ const checks = {
   },
 
   async 'find and replace across the book'(open) {
-    const a = await open(); await sample(a); await a.size(1360, 860); const row = () => a.js("document.querySelectorAll('#hits input').length"), said = () => a.js("document.querySelector('#hits').innerText"), button = () => a.js("document.querySelector('#fr .btn').textContent");
+    const a = await open(); await sample(a); await a.size(1360, 860); const row = () => a.js("document.querySelectorAll('#hits input').length"), said = () => a.js("document.querySelector('#hits').innerText"), button = () => a.js("document.querySelector('#fr .bu-btn').textContent");
     await a.click('#ed p'); await a.key('End', CTRL); await a.type(' Gran’s spoon.'); await a.key('h', CTRL); assert.equal(await a.js('document.activeElement.id'), 'fr1'); assert.match(await said(), /Type a word/);
     const before = scenes(a).join('').match(/\bGran\b/g).length; await a.type('Gran'); await a.key('Enter'); await a.type('Nana'); await wait(300); const n = await row(); assert.ok(n > before); assert.equal(await button(), `Replace ${n}`); assert.match(await said(), /\(title\)/); assert.match(await said(), /\(what happens\)/); assert.match(await said(), /Notes, /); await shot(a, 'replace');
     await a.key('Enter'); assert.equal(await button(), `Replace ${n}`, 'Enter alone changes nothing'); assert.equal(await row(), n);
     await a.click('#hits input'); assert.equal(await button(), `Replace ${n - 1}`); const backups = () => fs.readdirSync(path.join(book(a), 'backups')).filter(f => /^\d/.test(f)).length, had = backups();
-    await a.click('#fr .btn'); await a.until("document.querySelector('#toast button')"); assert.equal(await row(), 1); await saved(a); assert.ok(backups() > had, 'a copy was kept first'); assert.ok(scenes(a).join('').includes('Nana’s spoon')); assert.ok(JSON.stringify(list(a)).includes('What Nana won’t say'));
+    await a.click('#fr .bu-btn'); await a.until("document.querySelector('#toast button')"); assert.equal(await row(), 1); await saved(a); assert.ok(backups() > had, 'a copy was kept first'); assert.ok(scenes(a).join('').includes('Nana’s spoon')); assert.ok(JSON.stringify(list(a)).includes('What Nana won’t say'));
     await a.click('#toast button', 'Undo'); await a.until("document.querySelectorAll('#hits input').length===" + n); await saved(a); assert.ok(!scenes(a).join('').includes('Nana')); assert.ok(!JSON.stringify(list(a)).includes('Nana'));
     // undo leaves later writing alone
-    await a.click('#fr .btn'); await a.until("document.querySelector('#toast button')"); await a.click('[data-v=write]'); await a.click('#ed'); await a.key('End', CTRL); await a.type(' Later.'); await a.click('#toast button', 'Undo'); await a.until("document.querySelector('#toast').textContent.includes('except')"); assert.match(await text(a), /Nana’s spoon\. Later\.$/); await saved(a); assert.ok(JSON.stringify(list(a)).includes('What Gran won’t say'));
-    await a.click('[data-a=replace]'); await a.js("(()=>{const e=document.querySelector('#fr1');e.value='zzz';e.dispatchEvent(new Event('input',{bubbles:true}))})()"); await wait(200); assert.match(await said(), /isn’t in this book/); assert.equal(await a.js("document.querySelector('#fr .btn').disabled"), true);
+    await a.click('#fr .bu-btn'); await a.until("document.querySelector('#toast button')"); await a.click('[data-v=write]'); await a.click('#ed'); await a.key('End', CTRL); await a.type(' Later.'); await a.click('#toast button', 'Undo'); await a.until("document.querySelector('#toast').textContent.includes('except')"); assert.match(await text(a), /Nana’s spoon\. Later\.$/); await saved(a); assert.ok(JSON.stringify(list(a)).includes('What Gran won’t say'));
+    await a.click('[data-a=replace]'); await a.js("(()=>{const e=document.querySelector('#fr1');e.value='zzz';e.dispatchEvent(new Event('input',{bubbles:true}))})()"); await wait(200); assert.match(await said(), /isn’t in this book/); assert.equal(await a.js("document.querySelector('#fr .bu-btn').disabled"), true);
     await a.size(700, 800); await shot(a, 'replace-narrow');
   },
 
@@ -169,7 +186,7 @@ const checks = {
       const file = path.join(out, `${look}.${ext}`); picks(a, { save: file });
       if (!(await a.js("!!document.querySelector('#export')"))) await a.click('[data-a=export]');
       await a.click(`[value=${k}]`); assert.equal(await a.js("document.querySelector('#looks').hidden"), k === 'md' || k === 'epub'); if (k === 'epub') await shot(a, 'export-ebook'); if (k === 'word' || k === 'pdf') await a.js(`(()=>{const e=document.querySelector('#look');e.value='${look}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-      await a.click('#export .btn'); for (let n = 0; n < 200 && !fs.existsSync(file); n++) await wait(50); await a.until("!document.querySelector('#export .btn').disabled", 15000);
+      await a.click('#export .bu-btn'); for (let n = 0; n < 200 && !fs.existsSync(file); n++) await wait(50); await a.until("!document.querySelector('#export .bu-btn').disabled", 15000);
     }
     assert.equal(fs.readFileSync(path.join(out, 'ms.pdf')).subarray(0, 5).toString(), '%PDF-'); assert.match(read(path.join(out, 'ms.md')), /^# Low Water\n\n## The steeple/);
     if (shots) for (const f of fs.readdirSync(out)) fs.copyFileSync(path.join(out, f), path.join(shots, f));
@@ -201,7 +218,7 @@ const checks = {
     const a = await open({ dir }); await a.until("document.querySelector('[data-b]')"); const t0 = Date.now(); await a.click('[data-b]'); await a.until("document.querySelector('#ed p')", 15000); const opened = Date.now() - t0;
     await a.js("(()=>{window.gaps=[];let l=performance.now();(function f(n){gaps.push(n-l);l=n;requestAnimationFrame(f)})(l)})()"); await a.type('Quick brown words. '.repeat(8)); await wait(1200);
     const worst = await a.js('Math.max(...gaps.slice(2))'); await a.js("document.querySelector('#find').focus()"); const t1 = Date.now(); await a.type('breath'); const find = Date.now() - t1; await saved(a);
-    await a.click('[data-a=replace]'); const t2 = Date.now(); await a.type('the'); await a.until("document.querySelector('#hits b')"); const all = Date.now() - t2; await a.type('n'); await a.key('Backspace'); await a.click('#fr2'); await a.type('ye'); await wait(400); const t3 = Date.now(); await a.click('#fr .btn'); await a.until("document.querySelector('#toast button')", 20000); const swapped = Date.now() - t3;
+    await a.click('[data-a=replace]'); const t2 = Date.now(); await a.type('the'); await a.until("document.querySelector('#hits b')"); const all = Date.now() - t2; await a.type('n'); await a.key('Backspace'); await a.click('#fr2'); await a.type('ye'); await wait(400); const t3 = Date.now(); await a.click('#fr .bu-btn'); await a.until("document.querySelector('#toast button')", 20000); const swapped = Date.now() - t3;
     const words = await a.js("document.querySelectorAll('#tree small').length"); assert.equal(words, 150);
     assert.ok(opened < 5000 && worst < 250, `opened ${opened}, worst frame ${worst}`); return `opens in ${opened} ms, slowest frame while typing ${Math.round(worst)} ms, find ${find} ms, replace: search ${all} ms, change ${swapped} ms`;
   },

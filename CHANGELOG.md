@@ -1,5 +1,12 @@
 # Changelog
 
+## New in 0.4.0:
+
+- Nine skins, shared with the other Burrow apps. Writer still opens in Notebook; pick another in Settings and see it straight away
+- Buttons get a moving outline and lean toward the pointer. The page you write on never moves, and everything holds still while you type. Turn either off, or change the outline's colour, in Settings
+- The title bar matches the skin
+- Behind the scenes: the look comes from Burrow UI, the suite's shared set of parts
+
 ## New in 0.3.0:
 
 - Notes for people, places and research, in the list on the left. Each one is a blank page, kept as an ordinary file

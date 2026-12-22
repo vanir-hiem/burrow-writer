@@ -141,3 +141,10 @@ test('notes are made, saved, deleted and brought back by request', async () => {
   await host.invoke('trashNote', { id, nid: note.id }); assert.equal((await host.invoke('untrashNote', { id, nid: note.id, kind: 'people' })).note.text, 'Twelve.');
   await assert.rejects(host.invoke('saveNote', { id, nid: note.id }));
 });
+test('the look is kept, and nonsense is ignored', async () => {
+  const { host } = setup();
+  const s = await host.invoke('settings', { skin: 'midnight', wave: false, colour: '#ff4fd8' });
+  assert.deepEqual([s.skin, s.wave, s.magnetic, s.colour], ['midnight', false, true, '#ff4fd8']);
+  const t = await host.invoke('settings', { skin: 'x"><b', wave: 'yes', magnetic: 1, colour: 'red;}' });
+  assert.deepEqual([t.skin, t.wave, t.magnetic, t.colour], ['midnight', false, true, '#ff4fd8']);
+});

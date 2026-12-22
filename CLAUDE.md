@@ -11,7 +11,10 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
 - `src/main.js`: the app's window. `src/shell.js`: menus, file pickers, spelling and saving before closing, shared with Burrow Owner's Writer tab. `src/preload.js`: the only bridge to the screens. `src/pdf.js`: PDF printing.
 - `src/host/`: Node side, no Electron. `books.js` files on disk, `notes.js` the notes folder (called only by `books.js`), `docx.js` Word, `epub.js` ebooks, `zip.js` the container both use, `spell.js`, `index.js` everything the screens may ask for.
 - `src/engine/`: the screens. No Electron and no Node: they only use `window.host`, so Burrow Owner can host them (it pins a version tag; keep `createShell` compatible or tell Owner).
-  `markdown.js`, `manuscript.js` and `replace.js` run on both sides. `ui.js` and `ui.css` know nothing about books and will move into Burrow UI.
+  `markdown.js`, `manuscript.js` and `replace.js` run on both sides. `ui.js` and `ui.css` know nothing about books.
+- `src/engine/vendor/burrow-ui/`: the suite's shared look, copied unchanged from its version tag (see its README). Use its parts (`bu-btn`, `bu-btn2`, `bu-tab`, `bu-field`…) and values (`--bu-…`), never a fixed colour, except for things that are paper: the book cover and the export preview.
+  Plain elements are styled in `@layer base`, below the parts. Anything someone writes on carries `data-bu-still`.
+- An app that hosts the screens sets their look with `tell('look', { skin, theme, wave, magnetic, colour })` once the page has loaded, and again when it changes.
 - `vendor/prosemirror.js` is generated: see `tools/prosemirror/README.md`.
 
 ## Rules

@@ -11,6 +11,7 @@ as ordinary files you can open with anything.
 - **Find and replace** across the whole book, showing every match before anything changes
 - **Saves as you type**, keeps older copies of the whole book, and takes snapshots of a scene before a big rewrite
 - **Word goals**: words a day, words in the book, and a date to finish by. No streaks and no nagging
+- **Nine skins**, in light and dark. The page itself always stays still
 - **Spelling** checked on your computer, with your own dictionary for names
 - **Brings in** Word and Markdown files, turning headings into chapters and breaks into scenes
 - **Exports** to Word and PDF (standard manuscript, or like a printed book), ebook (EPUB) and Markdown
@@ -62,4 +63,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Part of the Burrow Suite, open-source ap
 
 [MIT](LICENSE). Uses [ProseMirror](https://prosemirror.net) (MIT), [nspell](https://github.com/wooorm/nspell) (MIT) with
 the [SCOWL](http://wordlist.aspell.net) English word list (MIT and BSD), [Electron](https://www.electronjs.org) (MIT),
+[burrow-ui](https://github.com/vanir-hiem/burrow-ui) (MIT)
 and the fonts Literata and Atkinson Hyperlegible (SIL Open Font License, texts in `src/engine/fonts`).

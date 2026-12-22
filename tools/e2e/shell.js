@@ -15,4 +15,6 @@ Menu.prototype.popup = function popup() {
 };
 // Same path as the X button; window.close() inside the page would skip the app's chance to save.
 setInterval(() => { if (fs.existsSync(path.join(dir, 'close'))) { fs.rmSync(path.join(dir, 'close')); BrowserWindow.getAllWindows()[0]?.close(); } }, 50);
+// The window opens far off the screen and never takes the keyboard, so a run doesn't get in the way of whoever is at the computer.
+BrowserWindow.prototype.show = function show() { this.setSkipTaskbar(true); this.setPosition(-6000, 0); this.showInactive(); };
 require('../../src/main.js');

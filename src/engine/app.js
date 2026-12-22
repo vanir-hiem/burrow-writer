@@ -2,11 +2,12 @@
 // The screens: the shelf (first run and all books), the writing page, the corkboard, the outline, notes, find and replace, and export.
 // Talks to the outside only through window.host, so another app can show the same screens.
 (function () {
-  const { esc, ask, toast, theme } = window.UI, MD = window.BWMarkdown, MS = window.BWManuscript, RP = window.BWReplace, host = window.host;
+  const { esc, ask, toast, look } = window.UI, MD = window.BWMarkdown, MS = window.BWManuscript, RP = window.BWReplace, host = window.host;
   const $ = (s) => document.querySelector(s), num = (n) => Math.round(n).toLocaleString();
   const STAGES = ['To write', 'First draft', 'Revised', 'Done'];
   const COLOURS = [['#22252d', 'Black'], ['#233a80', 'Blue'], ['#a3293d', 'Red'], ['#1f6b52', 'Green']];
   const STACK = { Literata: 'Literata,Georgia,serif', Georgia: 'Georgia,serif', 'Times New Roman': '"Times New Roman",Times,serif', 'Atkinson Hyperlegible': '"Atkinson Hyperlegible",Verdana,sans-serif', 'Courier New': '"Courier New",monospace' };
+  const WAVES = [['#3ef0ff', 'Cyan'], ['#ff4fd8', 'Pink'], ['#ffb347', 'Amber'], ['#7dff6a', 'Lime'], ['#000000', 'Black']];
   const SAMPLE = 'Low Water';
 
   let shelf = { books: [], settings: {}, version: '', latest: null };
@@ -159,10 +160,10 @@
   }
   function drawTop() {
     const t = $('#top'); t.hidden = !S; if (!S) return;
-    t.innerHTML = `<button data-a="books">Books</button>
-${inBook() ? `<button data-a="binder" aria-pressed="${show.binder}">Chapters</button>` : '<button data-a="write">Back to writing</button>'}
+    t.innerHTML = `<button class="bu-tab" data-a="books">Books</button>
+${inBook() ? `<button class="bu-tab" data-a="binder" aria-pressed="${show.binder}">Chapters</button>` : '<button class="bu-tab" data-a="write">Back to writing</button>'}
 <button class="name" data-a="aboutBook" title="Title, author and cover">${esc(S.book.title)}</button>
-${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === view}">${t}</button>`).join('') : ''}<button data-a="settings">Settings</button>${inBook() ? '<button class="btn" data-a="export">Export</button>' : ''}`;
+${inBook() ? VIEWS.map(([v, t]) => `<button class="bu-tab" data-v="${v}" aria-pressed="${v === view}">${t}</button>`).join('') : ''}<button class="bu-tab" data-a="settings">Settings</button>${inBook() ? '<button class="bu-btn" data-a="export">Export</button>' : ''}`;
   }
   const plainCache = new Map(); // scene id -> [markdown, plain text], so searching doesn't re-read every scene per key
   function plain(sid) {
@@ -179,7 +180,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   }
   function sceneList() {
     const q = query.toLowerCase(); let hits = 0;
-    const row = (s) => `<button draggable="true" data-s="${s.id}" aria-current="${s.id === S.sel}" title="Drag to move, or press Alt with the up and down arrows"><span>${esc(name(s))}</span><small>${num(S.counts[s.id] || 0)}</small></button>`;
+    const row = (s) => `<button class="bu-tab" draggable="true" data-s="${s.id}" aria-current="${s.id === S.sel}" title="Drag to move, or press Alt with the up and down arrows"><span>${esc(name(s))}</span><small>${num(S.counts[s.id] || 0)}</small></button>`;
     const html = S.book.chapters.map(c => {
       const list = c.scenes.filter(s => !q || `${s.title}\n${s.synopsis}\n${plain(s.id)}`.toLowerCase().includes(q)); hits += list.length;
       return q && !list.length ? '' : `<h3 data-ch="${c.id}"><button data-chapter="${c.id}" title="Rename or move this chapter"><span>${esc(c.title)}</span></button><small>${num(total(c.scenes))}</small></h3>${list.map(row).join('')}`;
@@ -192,14 +193,14 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
     const s = cur();
     $('#view').innerHTML = `${tip ? `<div id="tip"><p>${TIPS[tip - 1]}</p><button data-a="tip">Next tip</button><button data-a="noTips">Skip</button></div>` : ''}
 <div id="tools" role="toolbar" aria-label="Formatting">
-<button data-x="bold" aria-label="Bold" title="Bold (Ctrl+B)"><b>B</b></button><button data-x="italic" aria-label="Italic" title="Italic (Ctrl+I)"><i>I</i></button>
-<button data-x="heading" title="Turn this line into a heading, or back">Heading</button><button data-x="sceneBreak" title="Ctrl+Enter, or type *** and press Enter">Scene break</button>
-<button data-x="undo" title="Ctrl+Z">Undo</button><button data-x="redo" title="Ctrl+Y">Redo</button><span class="sp"></span>
-<button data-a="smaller" aria-label="Smaller text">A−</button><button data-a="bigger" aria-label="Larger text">A+</button>
-<button data-a="snapshot" title="Ctrl+Shift+S">Take snapshot</button><button data-a="focus" title="Hide everything but the page (Ctrl+Shift+F)">Focus</button><button data-a="split" aria-pressed="false" title="Show a note, a picture or another scene beside the page">Split view</button><button data-a="panel" aria-pressed="${show.panel}">Details</button></div>
-<div id="paper"><div id="sheet"><input id="stitle" aria-label="Scene title" placeholder="Untitled scene" maxlength="200" value="${esc(s.title)}"><div id="ed"></div></div></div><div id="stat"></div>`;
+<button class="bu-tab" data-x="bold" aria-label="Bold" title="Bold (Ctrl+B)"><b>B</b></button><button class="bu-tab" data-x="italic" aria-label="Italic" title="Italic (Ctrl+I)"><i>I</i></button>
+<button class="bu-tab" data-x="heading" title="Turn this line into a heading, or back">Heading</button><button class="bu-tab" data-x="sceneBreak" title="Ctrl+Enter, or type *** and press Enter">Scene break</button>
+<button class="bu-tab" data-x="undo" title="Ctrl+Z">Undo</button><button class="bu-tab" data-x="redo" title="Ctrl+Y">Redo</button><span class="sp"></span>
+<button class="bu-tab" data-a="smaller" aria-label="Smaller text">A−</button><button class="bu-tab" data-a="bigger" aria-label="Larger text">A+</button>
+<button class="bu-tab" data-a="snapshot" title="Ctrl+Shift+S">Take snapshot</button><button class="bu-tab" data-a="focus" title="Hide everything but the page (Ctrl+Shift+F)">Focus</button><button class="bu-tab" data-a="split" aria-pressed="false" title="Show a note, a picture or another scene beside the page">Split view</button><button class="bu-tab" data-a="panel" aria-pressed="${show.panel}">Details</button></div>
+<div id="paper" data-bu-still><div id="sheet"><input id="stitle" aria-label="Scene title" placeholder="Untitled scene" maxlength="200" value="${esc(s.title)}"><div id="ed"></div></div></div><div id="stat"></div>`;
     editor = window.BWEditor.createEditor($('#ed'), { states: S.states, onChange: typed, onSelect: marks });
-    look(); editor.show(s.id, S.texts[s.id]); drawStat();
+    type(); editor.show(s.id, S.texts[s.id]); drawStat();
   }
   // The corkboard and the outline: the same scenes as the list, seen as cards or as a table.
   function drawPlan() {
@@ -209,13 +210,13 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
     const row = (s) => `<tr><td><button data-s="${s.id}">${esc(name(s))}</button></td><td>${esc(s.synopsis)}</td><td><span class="st s${s.stage}">${STAGES[s.stage]}</span></td><td class="n">${num(S.counts[s.id] || 0)}</td></tr>`;
     const sum = (t, list) => `<tr class="ch"><td>${esc(t)}</td><td></td><td></td><td class="n">${num(total(list))}</td></tr>`;
     $('#view').innerHTML = `${view === 'board'
-      ? `<div id="board">${S.book.chapters.map(c => `<h2>${esc(c.title)}</h2><div class="cards">${c.scenes.map(card).join('')}<button class="addc" data-add="${c.id}">Add a card</button></div>`).join('')}</div>`
+      ? `<div id="board" data-bu-still>${S.book.chapters.map(c => `<h2>${esc(c.title)}</h2><div class="cards">${c.scenes.map(card).join('')}<button class="addc" data-add="${c.id}">Add a card</button></div>`).join('')}</div>`
       : `<div id="outline" tabindex="0"><table><thead><tr><th>Scene</th><th>What happens</th><th>Stage</th><th class="n">Words</th></tr></thead><tbody>${S.book.chapters.map(c => sum(c.title, c.scenes) + c.scenes.map(row).join('')).join('')}${sum('Whole book', scenes())}</tbody></table></div>`}<div id="stat"></div>`;
     $('#board,#outline').scrollTop = at; drawStat();
   }
   function moved() { changed(); drawTree(); if (view === 'board' || view === 'outline') drawPlan(); }
   function setFocus(on) { focus = on; $('#app').classList.toggle('focus', on); $('#unfocus').hidden = !on; }
-  function look() {
+  function type() {
     if (!editor || view !== 'write') return;
     const s = shelf.settings; $('#ed').style.setProperty('--type', STACK[s.font]); $('#ed').style.setProperty('--fs', `${s.size}px`); editor.spelling(s.spelling);
   }
@@ -223,24 +224,24 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   function drawStat() {
     const e = $('#stat'); if (!e || !S) return;
     const t = S.book.days[day()] || 0, g = S.book.goal;
-    e.innerHTML = `<span>${view === 'write' ? `${num(S.counts[S.sel] || 0)} words in this scene` : `${num(total(scenes()))} words in the book`}</span><button class="goal" data-a="goals"><span class="bar"><i style="width:${Math.min(100, t / g * 100)}%"></i></span>${t >= g ? `Today’s goal met: ${num(t)} words` : `${num(t)} of ${num(g)} words today`}</button><button class="r" data-a="saved"></button>`;
+    e.innerHTML = `<span>${view === 'write' ? `${num(S.counts[S.sel] || 0)} words in this scene` : `${num(total(scenes()))} words in the book`}</span><button class="goal" data-a="goals"><span class="bar bu-meter"><i style="width:${Math.min(100, t / g * 100)}%"></i></span>${t >= g ? `Today’s goal met: ${num(t)} words` : `${num(t)} of ${num(g)} words today`}</button><button class="r" data-a="saved"></button>`;
     drawState();
   }
   function drawState() { const b = $('#stat .r'); if (b) { b.textContent = state === 'failed' ? 'Not saved. Trying again…' : state; b.classList.toggle('bad', state === 'failed'); } }
 
   async function drawPanel() {
     const e = $('#panel'); e.hidden = !(S && view === 'write' && show.panel); if (e.hidden) return;
-    const s = cur(), tabs = `<button class="pc line" data-a="panel">Close details</button><div class="tabs" role="tablist">${[['scene', 'This scene'], ['snaps', 'Snapshots']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${show.tab === k}">${t}</button>`).join('')}</div>`;
+    const s = cur(), tabs = `<button class="pc bu-btn2" data-a="panel">Close details</button><div class="bu-tabs" role="tablist">${[['scene', 'This scene'], ['snaps', 'Snapshots']].map(([k, t]) => `<button class="bu-tab" role="tab" data-tab="${k}" aria-selected="${show.tab === k}">${t}</button>`).join('')}</div>`;
     if (show.tab === 'scene') {
       e.innerHTML = `${tabs}<label for="syn">What happens</label><textarea id="syn" maxlength="5000">${esc(s.synopsis)}</textarea>
 <label for="stage">Stage</label><select id="stage">${STAGES.map((t, k) => `<option value="${k}"${k === s.stage ? ' selected' : ''}>${t}</option>`).join('')}</select>
-<p style="margin-top:18px"><button class="line" data-a="deleteScene">Delete scene</button></p>`;
+<p style="margin-top:18px"><button class="bu-btn2" data-a="deleteScene">Delete scene</button></p>`;
       return;
     }
     let list; try { list = await host.invoke('snapshots', { id: S.id, sid: s.id }); } catch (x) { fail(x); return; }
     if (!S || cur() !== s || show.tab !== 'snaps') return; // moved on while reading
     S.snaps = list;
-    e.innerHTML = `${tabs}${list.map((n, k) => `<div class="snap"><b>${esc(n.name)}</b><p>${esc(when(n.at))}, ${num(MD.count(n.text))} words</p><button class="line" data-compare="${k}">Compare</button></div>`).join('') || '<p class="mute">No snapshots of this scene yet. Take one before a rewrite and you can always return to it.</p>'}<button class="btn" style="margin-top:16px" data-a="snapshot">Take snapshot</button>`;
+    e.innerHTML = `${tabs}${list.map((n, k) => `<div class="snap"><b>${esc(n.name)}</b><p>${esc(when(n.at))}, ${num(MD.count(n.text))} words</p><button class="bu-btn2" data-compare="${k}">Compare</button></div>`).join('') || '<p class="mute">No snapshots of this scene yet. Take one before a rewrite and you can always return to it.</p>'}<button class="bu-btn" style="margin-top:16px" data-a="snapshot">Take snapshot</button>`;
   }
 
   // ---- notes: people, places and research ----
@@ -248,10 +249,10 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   const FILES = { picture: 'Picture', pdf: 'PDF' }, noteOf = (id) => S.notes.find(n => n.id === id), noteName = (n) => n.title || 'Untitled note';
   function drawNotes() {
     const q = query.toLowerCase(), hit = (n) => !q || `${n.title}\n${n.text}`.toLowerCase().includes(q);
-    const row = (n) => `<button data-n="${n.id}" aria-current="${view === 'note' && n.id === S.note}"><span>${esc(noteName(n))}</span><small>${FILES[n.file] || ''}</small></button>`;
-    return KINDS.map(([k, t, add]) => `<h3><span class="h">${t}</span></h3>${S.notes.filter(n => n.kind === k && hit(n)).map(row).join('')}${q ? '' : `<button class="add" data-new="${k}">${add}</button>${k === 'research' ? '<button class="add" data-a="addFile">Add a picture or PDF</button>' : ''}`}`).join('');
+    const row = (n) => `<button class="bu-tab" data-n="${n.id}" aria-current="${view === 'note' && n.id === S.note}"><span>${esc(noteName(n))}</span><small>${FILES[n.file] || ''}</small></button>`;
+    return KINDS.map(([k, t, add]) => `<h3><span class="h">${t}</span></h3>${S.notes.filter(n => n.kind === k && hit(n)).map(row).join('')}${q ? '' : `<button class="bu-tab add" data-new="${k}">${add}</button>${k === 'research' ? '<button class="bu-tab add" data-a="addFile">Add a picture or PDF</button>' : ''}`}`).join('');
   }
-  const noteBody = (n) => `${n.file === 'picture' ? `<img data-pic="${n.id}" alt="${esc(noteName(n))}">` : n.file === 'pdf' ? `<div class="pdf"><b>${esc(noteName(n))}</b><p>Opens in the PDF program you already use.</p><button class="btn" data-pdf="${n.id}">Open the PDF</button></div>` : ''}<textarea data-ntext="${n.id}" aria-label="Note" placeholder="${n.file ? 'Where it came from, and why you kept it' : 'Anything you want to remember'}">${esc(n.text)}</textarea>`;
+  const noteBody = (n) => `${n.file === 'picture' ? `<img data-pic="${n.id}" alt="${esc(noteName(n))}">` : n.file === 'pdf' ? `<div class="pdf"><b>${esc(noteName(n))}</b><p>Opens in the PDF program you already use.</p><button class="bu-btn" data-pdf="${n.id}">Open the PDF</button></div>` : ''}<textarea data-ntext="${n.id}" aria-label="Note" placeholder="${n.file ? 'Where it came from, and why you kept it' : 'Anything you want to remember'}">${esc(n.text)}</textarea>`;
   async function drawPictures() {
     for (const e of document.querySelectorAll('img[data-pic]:not([src])')) {
       const book = S, id = e.dataset.pic;
@@ -261,8 +262,8 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   function openNote(id) { S.note = id; show.list = 'notes'; turnTo('note'); }
   function drawNote() {
     const n = noteOf(S.note);
-    $('#view').innerHTML = `<div id="tools"><label for="nkind">Kept under</label><select id="nkind">${KINDS.map(([k, t]) => `<option value="${k}"${k === n.kind ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="sp"></span><button data-a="besideThis">Show beside the draft</button><button data-a="deleteNote">Delete</button></div>
-<div id="paper"><div id="sheet" class="note"><input id="ntitle" aria-label="Note title" placeholder="${KINDS.find(k => k[0] === n.kind)[3]}" maxlength="300" value="${esc(n.title)}">${noteBody(n)}</div></div><div id="stat"></div>`;
+    $('#view').innerHTML = `<div id="tools"><label for="nkind">Kept under</label><select id="nkind" class="bu-field">${KINDS.map(([k, t]) => `<option value="${k}"${k === n.kind ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="sp"></span><button class="bu-tab" data-a="besideThis">Show beside the draft</button><button class="bu-tab" data-a="deleteNote">Delete</button></div>
+<div id="paper" data-bu-still><div id="sheet" class="note"><input id="ntitle" aria-label="Note title" placeholder="${KINDS.find(k => k[0] === n.kind)[3]}" maxlength="300" value="${esc(n.title)}">${noteBody(n)}</div></div><div id="stat"></div>`;
     drawPictures(); drawStat();
   }
 
@@ -278,7 +279,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
       $('#bpick').innerHTML = list; const r = $('#beside .read'); if (r) r.innerHTML = readable(s.id); return;
     }
     e.dataset.shown = S.beside;
-    e.innerHTML = `<header><select id="bpick" aria-label="What to show beside the page">${list}</select><button data-a="split">Close</button></header>
+    e.innerHTML = `<header><select id="bpick" class="bu-field" aria-label="What to show beside the page">${list}</select><button class="bu-tab" data-a="split">Close</button></header>
 <div class="bd note">${n ? noteBody(n) : `<p class="mute">Read only here. <button class="lk" data-s="${s.id}">Open this scene</button> to change it.</p><div class="read">${readable(s.id)}</div>`}</div>`;
     drawPictures();
   }
@@ -312,10 +313,10 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   const turned = (p, was) => RP.fit(was, p.plain ? fr.to : fr.to.replace(/'/g, '’'), fr);
   function drawReplace() {
     const box = (k, t) => `<label class="check"><input type="checkbox" data-fr="${k}"${fr[k] ? ' checked' : ''}> ${t}</label>`;
-    $('#view').innerHTML = `<div id="fr"><form><h1>Find and replace</h1><label for="fr1">Find</label><input id="fr1" data-fr="find" class="field" autocomplete="off" spellcheck="false" value="${esc(fr.find)}"><label for="fr2">Replace with</label><input id="fr2" data-fr="to" class="field" autocomplete="off" spellcheck="false" value="${esc(fr.to)}">${box('caps', 'Match capitals')}${box('whole', 'Whole words only')}${box('notes', 'Look in notes too')}<button class="btn" type="submit"></button><p class="mute">A copy of the whole book is kept first, so you can always go back.</p></form><div id="hits" tabindex="0" role="group" aria-label="Matches"></div></div><div id="stat"></div>`;
+    $('#view').innerHTML = `<div id="fr"><form><h1>Find and replace</h1><label for="fr1">Find</label><input id="fr1" data-fr="find" class="field" autocomplete="off" spellcheck="false" value="${esc(fr.find)}"><label for="fr2">Replace with</label><input id="fr2" data-fr="to" class="field" autocomplete="off" spellcheck="false" value="${esc(fr.to)}">${box('caps', 'Match capitals')}${box('whole', 'Whole words only')}${box('notes', 'Look in notes too')}<button class="bu-btn" type="submit"></button><p class="mute">A copy of the whole book is kept first, so you can always go back.</p></form><div id="hits" tabindex="0" role="group" aria-label="Matches"></div></div><div id="stat"></div>`;
     fr.skip.clear(); drawHits(); drawStat();
   }
-  function drawCount(list) { const n = ticked(list), b = $('#fr .btn'); b.disabled = !n; b.textContent = n ? `${fr.to ? 'Replace' : 'Remove'} ${num(n)}` : 'Replace'; }
+  function drawCount(list) { const n = ticked(list), b = $('#fr .bu-btn'); b.disabled = !n; b.textContent = n ? `${fr.to ? 'Replace' : 'Remove'} ${num(n)}` : 'Replace'; }
   function drawHits() {
     const list = matches(), all = list.reduce((n, p) => n + p.hits.length, 0); let left = MOST; drawCount(list);
     const row = (p, h, k) => `<label class="hitrow"><input type="checkbox" data-hit="${p.key}:${k}"${fr.skip.has(`${p.key}:${k}`) ? '' : ' checked'}><span>${esc(h.before)}<del>${esc(h.was)}</del>${fr.to ? ` <ins>${esc(turned(p, h.was))}</ins>` : ''}${esc(h.after)}</span></label>`;
@@ -325,7 +326,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   }
   async function doReplace() {
     if (!ticked(matches())) return;
-    const b = $('#fr .btn'), book = S; b.disabled = true;
+    const b = $('#fr .bu-btn'), book = S; b.disabled = true;
     if (!(await save())) { toast('Your last changes aren’t saved yet, so nothing was replaced. Try again in a moment.'); b.disabled = false; return; }
     try { await host.invoke('backup', { id: S.id }); } catch (e) { b.disabled = false; throw e; }
     if (S !== book) return;
@@ -344,9 +345,9 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
 
   function drawShelf() {
     const any = shelf.books.length, tag = '<span class="t"></span>';
-    $('#view').innerHTML = `<div id="first"><div id="big">${cover(draft.color, `<div class="label"><label for="nt">Title</label><input id="nt" maxlength="120" placeholder="Untitled novel" value="${esc(draft.title)}"><label for="na">Written by</label><input id="na" maxlength="120" placeholder="Your name" value="${esc(draft.author ?? shelf.settings.author)}"></div>`)}</div>
+    $('#view').innerHTML = `<div id="first" class="bu-bar"><div id="big">${cover(draft.color, `<div class="label"><label for="nt">Title</label><input id="nt" maxlength="120" placeholder="Untitled novel" value="${esc(draft.title)}"><label for="na">Written by</label><input id="na" maxlength="120" placeholder="Your name" value="${esc(draft.author ?? shelf.settings.author)}"></div>`)}</div>
 <div id="start"><h1>${any ? 'Start a new book.' : 'Put your name on it.'}</h1><p>Fill in the label, pick a cover and start writing. You can change all of it later.</p>
-<div class="sw" role="group" aria-label="Cover colour">${COLOURS.map(([c, n]) => `<button data-c="${c}" style="--c:${c}" aria-label="${n}" title="${n}" aria-pressed="${c === draft.color}"></button>`).join('')}</div><button class="btn" data-a="create">Open the book</button>
+<div class="sw" role="group" aria-label="Cover colour">${COLOURS.map(([c, n]) => `<button data-c="${c}" style="--c:${c}" aria-label="${n}" title="${n}" aria-pressed="${c === draft.color}"></button>`).join('')}</div><button class="bu-btn" data-a="create">Open the book</button>
 <h2>${any ? 'Or carry on with' : 'Or look around first'}</h2><div class="shelf">${shelf.books.map(b => `<button data-b="${esc(b.id)}" title="${esc(b.title)}">${cover(b.color, tag)}<b>${esc(b.title)}</b></button>`).join('')}${shelf.books.some(b => b.title === SAMPLE) ? '' : `<button data-a="sample">${cover('#233a80', tag)}<b>${SAMPLE}</b>Sample novel</button>`}</div>
 <div id="shelf-tools"><button class="imp" data-a="import">Bring in a Word or Markdown file</button><button class="imp" data-a="settings">Settings</button>${shelf.latest ? `<button class="imp" data-a="release">Version ${esc(shelf.latest)} is out</button>` : ''}</div>
 <small>No account, no AI, no internet needed. Each book is a folder of ordinary files in ${esc(shelf.settings.folder)}.</small></div></div>`;
@@ -357,7 +358,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
     const kinds = [['word', 'Word document', 'For teachers, editors and agents'], ['pdf', 'PDF', 'For printing and sharing'], ['epub', 'Ebook (EPUB)', 'For phones and e-readers'], ['md', 'Markdown', 'Plain text that opens anywhere']];
     $('#view').innerHTML = `<div id="export"><form><h1>Export</h1><fieldset><legend>File type</legend>${kinds.map(([k, t, d]) => `<label class="opt"><input type="radio" name="format" value="${k}"${out.format === k ? ' checked' : ''}><span>${t}<small>${d}</small></span></label>`).join('')}</fieldset>
 <div id="looks"${styled() ? '' : ' hidden'}><label for="look"><b>Style</b></label><select id="look" style="margin-top:6px"><option value="ms">Standard manuscript</option><option value="book"${out.look === 'book' ? ' selected' : ''}>Like a printed book</option></select></div>
-<fieldset><legend>Chapters</legend>${S.book.chapters.map(c => `<label class="opt"><input type="checkbox" name="ch" value="${c.id}"${out.skip.includes(c.id) ? '' : ' checked'}><span>${esc(c.title)}</span></label>`).join('')}</fieldset><button type="submit" class="btn">Export</button></form><div id="prev"></div></div>`;
+<fieldset><legend>Chapters</legend>${S.book.chapters.map(c => `<label class="opt"><input type="checkbox" name="ch" value="${c.id}"${out.skip.includes(c.id) ? '' : ' checked'}><span>${esc(c.title)}</span></label>`).join('')}</fieldset><button type="submit" class="bu-btn">Export</button></form><div id="prev"></div></div>`;
     drawPreview();
   }
   function drawPreview() {
@@ -393,7 +394,8 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 
   // ---- what the buttons do ----
-  async function setting(p) { shelf.settings = await host.invoke('settings', p); theme(shelf.settings.theme); look(); }
+  async function setting(p) { shelf.settings = await host.invoke('settings', p); dress(); type(); }
+  const dress = () => { if (!shelf.settings.embedded) look(shelf.settings); }; // inside another app, that app says how it looks
   function turnTo(v) {
     if (editor) { tally(); editor.park(); editor = null; }
     $('#beside').dataset.shown = '';
@@ -485,7 +487,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
         return;
       }
       await save(); const { list, folder } = await host.invoke('backups', { id: S.id });
-      const r = await ask({ title: 'Your work is saved', body: `<p>Every change is saved as you type. Burrow Writer also keeps older copies of the whole book: the last ten, and one a day for two weeks.</p><div class="scroll" tabindex="0"><table><tbody>${list.map(b => `<tr><td>${esc(when(b.at))}</td><td><button type="button" class="line" data-v="${esc(b.name)}">Go back to this</button></td></tr>`).join('')}</tbody></table></div><p class="mute" style="margin-top:12px">Kept in ${esc(folder)}</p>`, actions: [['', 'Close'], ['folder', 'Show the folder']] });
+      const r = await ask({ title: 'Your work is saved', body: `<p>Every change is saved as you type. Burrow Writer also keeps older copies of the whole book: the last ten, and one a day for two weeks.</p><div class="scroll" tabindex="0"><table><tbody>${list.map(b => `<tr><td>${esc(when(b.at))}</td><td><button type="button" class="bu-btn2" data-v="${esc(b.name)}">Go back to this</button></td></tr>`).join('')}</tbody></table></div><p class="mute" style="margin-top:12px">Kept in ${esc(folder)}</p>`, actions: [['', 'Close'], ['folder', 'Show the folder']] });
       if (r.action === 'folder') { await host.invoke('openFolder', { id: S.id }); return; }
       const b = list.find(x => x.name === r.action); if (!b) return;
       const sure = await ask({ title: `Go back to ${when(b.at)}?`, body: '<p>The whole book returns to how it was then. A copy of how it is now is kept, so you can change your mind.</p>', actions: [['ok', 'Go back'], ['', 'Stay here']] });
@@ -512,18 +514,25 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === 
       const s = shelf.settings, probs = await host.invoke('problems');
       const keys = [['Ctrl B, Ctrl I', 'Bold, italic'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl Enter', 'Scene break'], ['Ctrl Shift N', 'New scene'], ['Ctrl Shift S', 'Take snapshot'], ['Ctrl Shift F, Esc', 'Focus mode on, off'], ['Ctrl F', 'Find in the whole book'], ['Ctrl H', 'Find and replace'], ['Alt ↑, Alt ↓', 'Move the selected scene in the list']];
       const pick = (id, label, field, list, now) => `<label for="${id}">${label}</label><select id="${id}" name="${field}">${list.map(([k, t]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+      const onOff = (field, label) => `<label class="check"><input type="checkbox" role="switch" class="bu-switch" name="${field}"${s[field] ? ' checked' : ''}> ${label}</label>`;
       const r = await ask({
+        ready(d) { // shows the look as you pick it; Cancel puts it back
+          const now = () => Object.fromEntries(['skin', 'theme', 'wave', 'magnetic', 'colour'].map(k => { const e = d.querySelector(`[name=${k}]`); return [k, e.type === 'checkbox' ? e.checked : e.value]; }));
+          const fit = (o) => { d.querySelector('#lightdark').hidden = !['notebook', 'paper'].includes(o.skin); d.querySelector('#wavecolour').hidden = !o.wave; };
+          if (s.embedded) return;
+          fit(now()); d.addEventListener('change', (e) => { if (e.target.closest('[name=skin],[name=theme],[name=wave],[name=magnetic],[name=colour]')) { look(now()); fit(now()); } });
+        },
         title: 'Settings', actions: [['ok', 'Save settings'], ['', 'Cancel']],
-        body: `${s.embedded ? '' : pick('s1', 'Light or dark', 'theme', [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}${pick('s2', 'Writing font', 'font', s.fonts.map(f => [f, f]), s.font)}
-<label for="s3">Text size</label><input id="s3" name="size" type="number" min="14" max="30" value="${s.size}">
-<label class="check" style="margin-top:14px"><input type="checkbox" name="spelling"${s.spelling ? ' checked' : ''}> Underline spelling mistakes (checked on this computer)</label>${s.embedded ? '' : `<label class="check"><input type="checkbox" name="updates"${s.updates ? ' checked' : ''}> Look for new versions once a day</label>`}
+        body: `<div class="two">${s.embedded ? '' : `<div>${pick('s0', 'Skin', 'skin', Object.entries(window.BurrowUI.SKINS), s.skin)}</div><div id="lightdark">${pick('s1', 'Light or dark', 'theme', [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}</div>`}<div>${pick('s2', 'Writing font', 'font', s.fonts.map(f => [f, f]), s.font)}</div>
+<div><label for="s3">Text size</label><input id="s3" name="size" type="number" min="14" max="30" value="${s.size}"></div>${s.embedded ? '' : `<div id="wavecolour">${pick('s4', 'Wave colour', 'colour', WAVES, s.colour)}</div>`}</div>
+<div style="margin-top:14px">${onOff('spelling', 'Underline spelling mistakes (checked on this computer)')}${s.embedded ? '' : `${onOff('updates', 'Look for new versions once a day')}${onOff('wave', 'Wave outline on buttons')}${onOff('magnetic', 'Buttons lean toward the pointer')}`}</div>
 <details><summary>Your dictionary</summary><textarea name="words" rows="5" aria-label="Words you added, one per line">${esc(s.words.join('\n'))}</textarea><p class="mute">One word per line. Names from your book are good ones to add.</p></details>
 <details><summary>Keyboard shortcuts</summary><dl class="keys">${keys.map(([k, t]) => `<dt><kbd>${k}</kbd></dt><dd>${t}</dd>`).join('')}</dl></details>
-<details><summary>Books folder and version</summary><p>${esc(s.folder)}</p><p>Version ${esc(shelf.version)}</p><div class="row"><button type="button" class="line" data-v="folder">Change folder</button>${s.embedded ? '' : '<button type="button" class="line" data-v="check">Check for a new version</button>'}</div></details>
-${probs.length ? `<details><summary>Recent problems</summary><div class="scroll" tabindex="0"><table><tbody>${probs.map(p => `<tr><td>${esc(p.where)}: ${esc(p.msg)}</td><td>${esc(when(p.last))}</td></tr>`).join('')}</tbody></table></div><div class="row"><button type="button" class="line" data-v="clear">Clear the list</button></div></details>` : ''}`,
+<details><summary>Books folder and version</summary><p>${esc(s.folder)}</p><p>Version ${esc(shelf.version)}</p><div class="row"><button type="button" class="bu-btn2" data-v="folder">Change folder</button>${s.embedded ? '' : '<button type="button" class="bu-btn2" data-v="check">Check for a new version</button>'}</div></details>
+${probs.length ? `<details><summary>Recent problems</summary><div class="scroll" tabindex="0"><table><tbody>${probs.map(p => `<tr><td>${esc(p.where)}: ${esc(p.msg)}</td><td>${esc(when(p.last))}</td></tr>`).join('')}</tbody></table></div><div class="row"><button type="button" class="bu-btn2" data-v="clear">Clear the list</button></div></details>` : ''}`,
       });
-      if (!r.action) return;
-      await setting({ theme: r.theme, font: r.font, size: +r.size, spelling: r.spelling, updates: r.updates, words: r.words.split('\n') }); editor?.respell();
+      if (!r.action) { dress(); return; }
+      await setting({ skin: r.skin, wave: r.wave, magnetic: r.magnetic, colour: r.colour, theme: r.theme, font: r.font, size: +r.size, spelling: r.spelling, updates: r.updates, words: r.words.split('\n') }); editor?.respell();
       if (r.action === 'clear') await host.invoke('clearProblems');
       else if (r.action === 'check') {
         shelf.latest = (await host.invoke('checkUpdate')).latest;
@@ -552,7 +561,7 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
     setText(s.id, n.text); changed(s.id); drawPanel(); toast('Snapshot restored. Your newer version is kept as a snapshot too.');
   }
   async function doExport(form) {
-    const b = form.querySelector('.btn'); b.disabled = true;
+    const b = form.querySelector('.bu-btn'); b.disabled = true;
     try {
       if (!(await save())) { toast('Your last changes aren’t saved yet. Try again in a moment.'); return; }
       const r = await host.invoke('export', { id: S.id, ...out });
@@ -600,7 +609,7 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
     if (e.key === 'Enter' && ['nt', 'na'].includes(e.target.id)) { run(A.create); return; }
     if (!S || !inBook()) return;
     if (e.key === 'Escape' && focus) { A.focus(); return; }
-    if (e.key === 'Enter' && ['fr1', 'fr2'].includes(e.target.id)) { e.preventDefault(); $(e.target.id === 'fr1' ? '#fr2' : '#fr .btn').focus(); return; } // one key shouldn't change the whole book
+    if (e.key === 'Enter' && ['fr1', 'fr2'].includes(e.target.id)) { e.preventDefault(); $(e.target.id === 'fr1' ? '#fr2' : '#fr .bu-btn').focus(); return; } // one key shouldn't change the whole book
     if (e.key === 'Enter' && e.target.id === 'ntitle') { e.preventDefault(); $('#sheet textarea').focus(); return; }
     if (e.key === 'Enter' && e.target.id === 'stitle') { e.preventDefault(); editor.focus(); return; }
     if (e.key === 'Escape' && e.target.id === 'find') { query = ''; e.target.value = ''; drawTree(); editor?.find(''); editor?.focus(); return; }
@@ -644,10 +653,10 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
 
   host.on(async (what, value) => {
     if (what === 'closing') host.closing(await save());
-    else if (what === 'words') { shelf.settings = (await host.invoke('shelf')).settings; editor?.respell(); } else if (what === 'update') { shelf.latest = value; if (!S) drawShelf(); }
+    else if (what === 'words') { shelf.settings = (await host.invoke('shelf')).settings; editor?.respell(); } else if (what === 'look') look(value); else if (what === 'update') { shelf.latest = value; if (!S) drawShelf(); }
   });
   addEventListener('error', (e) => host.problem(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
   addEventListener('unhandledrejection', (e) => host.problem(e.reason?.message || e.reason));
 
-  run(async () => { shelf = await host.invoke('shelf'); theme(shelf.settings.theme); draw(); if (shelf.books.some(b => b.id === shelf.resume)) await openBook(shelf.resume); });
+  run(async () => { shelf = await host.invoke('shelf'); dress(); draw(); if (shelf.books.some(b => b.id === shelf.resume)) await openBook(shelf.resume); });
 }());

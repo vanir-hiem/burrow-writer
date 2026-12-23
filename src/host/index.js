@@ -11,7 +11,8 @@ const manuscript = require('../engine/manuscript');
 const { newer } = require('burrow-core');
 
 const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Atkinson Hyperlegible', 'Courier New'];
-const DEFAULTS = { skin: 'notebook', wave: true, magnetic: true, colour: '#3ef0ff', theme: 'system', font: FONTS[0], size: 19, spelling: true, updates: true, folder: '', words: [], window: null, tipsDone: false, author: '' };
+// A fresh install opens in Glass (shell.js); Notebook is for settings from before there were skins.
+const DEFAULTS = { skin: 'notebook', wave: true, ripple: true, magnetic: true, colour: '#3ef0ff', theme: 'system', font: FONTS[0], size: 19, spelling: true, updates: true, folder: '', words: [], window: null, tipsDone: false, author: '' };
 const FORMATS = { word: ['docx', 'Word document'], pdf: ['pdf', 'PDF'], md: ['md', 'Markdown'], epub: ['epub', 'Ebook'] };
 
 // Burrow Writer and an app that hosts its screens share one settings file, so read it again before each change.
@@ -109,7 +110,7 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
       if (/^#[0-9a-f]{6}$/.test(p.colour)) s.colour = p.colour;
       if (FONTS.includes(p.font)) s.font = p.font;
       if (Number.isFinite(p.size)) s.size = Math.min(30, Math.max(14, Math.round(p.size)));
-      for (const k of ['spelling', 'updates', 'tipsDone', 'wave', 'magnetic']) if (typeof p[k] === 'boolean') s[k] = p[k];
+      for (const k of ['spelling', 'updates', 'tipsDone', 'wave', 'ripple', 'magnetic']) if (typeof p[k] === 'boolean') s[k] = p[k];
       if (Array.isArray(p.words)) s.words = [...new Set(p.words.filter(w => typeof w === 'string' && w.trim()).map(w => w.trim().slice(0, 60)))].slice(0, 5000);
       config.save(s);
       return settings();

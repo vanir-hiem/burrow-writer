@@ -1,5 +1,10 @@
 # Changelog
 
+## New in 0.6.0:
+
+- The outline and its wave are separate now. In Settings, turn off Wave animation to keep a still outline
+- A new install opens in Glass. Notebook is still there under Settings. Already have it? Your look stays as it is.
+
 ## New in 0.5.0:
 
 - Updates install from inside the app. When a new version is out, press "Version … is out" on the first page, or Check for a new version in Settings, then Update and restart. Your book is saved first, the download is checked, and the old installer is deleted

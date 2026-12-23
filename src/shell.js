@@ -2,6 +2,7 @@
 // The Electron side of the writing screens: their page, bridge, menus, file windows, spelling and PDF printing.
 // Burrow Writer's own window (main.js) uses it, and so can another app that shows the screens in a view of its own.
 const { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, safeStorage, shell } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const core = require('burrow-core');
@@ -17,7 +18,9 @@ const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIso
 // stateDir and errlog: where the host app keeps its own state and errors. onSettings runs after settings change.
 // quit(): closes the app. Give it only when Burrow Writer itself is the app: it turns on updating from inside.
 function createShell({ contents, window, dir, stateDir = dir, errlog, documents, embedded = false, resume, quit, onSettings = () => {} }) {
+  const fresh = !fs.existsSync(path.join(dir, 'settings.json'));
   const own = core.createConfig({ dir, defaults: DEFAULTS, cipher: core.electronCipher(safeStorage) }); own.init();
+  if (fresh) own.save({ skin: 'glass' });
   const config = shared(own), store = core.createStore({ dir: stateDir }); store.init();
   const log = errlog || core.createErrlog({ store, config });
   const logErr = (label, err) => { try { log.record(label, err); } catch { /* never throw from logging */ } };

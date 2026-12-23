@@ -521,22 +521,22 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button class="bu-tab" data-v="${v}" aria-pr
       const onOff = (field, label) => `<label class="check"><input type="checkbox" role="switch" class="bu-switch" name="${field}"${s[field] ? ' checked' : ''}> ${label}</label>`;
       const r = await ask({
         ready(d) { // shows the look as you pick it; Cancel puts it back
-          const now = () => Object.fromEntries(['skin', 'theme', 'wave', 'magnetic', 'colour'].map(k => { const e = d.querySelector(`[name=${k}]`); return [k, e.type === 'checkbox' ? e.checked : e.value]; }));
-          const fit = (o) => { d.querySelector('#lightdark').hidden = !['notebook', 'paper'].includes(o.skin); d.querySelector('#wavecolour').hidden = !o.wave; };
+          const now = () => Object.fromEntries(['skin', 'theme', 'wave', 'ripple', 'magnetic', 'colour'].map(k => { const e = d.querySelector(`[name=${k}]`); return [k, e.type === 'checkbox' ? e.checked : e.value]; }));
+          const fit = (o) => { d.querySelector('#lightdark').hidden = !['notebook', 'paper'].includes(o.skin); d.querySelector('#wavecolour').hidden = !o.wave; d.querySelector('[name=ripple]').disabled = !o.wave; };
           if (s.embedded) return;
-          fit(now()); d.addEventListener('change', (e) => { if (e.target.closest('[name=skin],[name=theme],[name=wave],[name=magnetic],[name=colour]')) { look(now()); fit(now()); } });
+          fit(now()); d.addEventListener('change', (e) => { if (e.target.closest('[name=skin],[name=theme],[name=wave],[name=ripple],[name=magnetic],[name=colour]')) { look(now()); fit(now()); } });
         },
         title: 'Settings', actions: [['ok', 'Save settings'], ['', 'Cancel']],
         body: `<div class="two">${s.embedded ? '' : `<div>${pick('s0', 'Skin', 'skin', Object.entries(window.BurrowUI.SKINS), s.skin)}</div><div id="lightdark">${pick('s1', 'Light or dark', 'theme', [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}</div>`}<div>${pick('s2', 'Writing font', 'font', s.fonts.map(f => [f, f]), s.font)}</div>
-<div><label for="s3">Text size</label><input id="s3" name="size" type="number" min="14" max="30" value="${s.size}"></div>${s.embedded ? '' : `<div id="wavecolour">${pick('s4', 'Wave colour', 'colour', WAVES, s.colour)}</div>`}</div>
-<div style="margin-top:14px">${onOff('spelling', 'Underline spelling mistakes (checked on this computer)')}${s.embedded ? '' : `${onOff('updates', 'Look for new versions once a day')}${onOff('wave', 'Wave outline on buttons')}${onOff('magnetic', 'Buttons lean toward the pointer')}`}</div>
+<div><label for="s3">Text size</label><input id="s3" name="size" type="number" min="14" max="30" value="${s.size}"></div>${s.embedded ? '' : `<div id="wavecolour">${pick('s4', 'Outline colour', 'colour', WAVES, s.colour)}</div>`}</div>
+<div style="margin-top:14px">${onOff('spelling', 'Underline spelling mistakes (checked on this computer)')}${s.embedded ? '' : `${onOff('updates', 'Look for new versions once a day')}${onOff('wave', 'Outline on what you point at')}${onOff('ripple', 'Wave animation on the outline')}${onOff('magnetic', 'Magnetic pull: buttons lean toward the pointer')}`}</div>
 <details><summary>Your dictionary</summary><textarea name="words" rows="5" aria-label="Words you added, one per line">${esc(s.words.join('\n'))}</textarea><p class="mute">One word per line. Names from your book are good ones to add.</p></details>
 <details><summary>Keyboard shortcuts</summary><dl class="keys">${keys.map(([k, t]) => `<dt><kbd>${k}</kbd></dt><dd>${t}</dd>`).join('')}</dl></details>
 <details><summary>Books folder and version</summary><p>${esc(s.folder)}</p><p>Version ${esc(shelf.version)}</p><div class="row"><button type="button" class="bu-btn2" data-v="folder">Change folder</button>${s.embedded ? '' : '<button type="button" class="bu-btn2" data-v="check">Check for a new version</button>'}</div></details>
 ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll" tabindex="0"><table><tbody>${probs.map(p => `<tr><td>${esc(p.where)}: ${esc(p.msg)}</td><td>${esc(when(p.last))}</td></tr>`).join('')}</tbody></table></div><div class="row"><button type="button" class="bu-btn2" data-v="clear">Clear the list</button></div></details>` : ''}`,
       });
       if (!r.action) { dress(); return; }
-      await setting({ skin: r.skin, wave: r.wave, magnetic: r.magnetic, colour: r.colour, theme: r.theme, font: r.font, size: +r.size, spelling: r.spelling, updates: r.updates, words: r.words.split('\n') }); editor?.respell();
+      await setting({ skin: r.skin, wave: r.wave, ripple: r.ripple, magnetic: r.magnetic, colour: r.colour, theme: r.theme, font: r.font, size: +r.size, spelling: r.spelling, updates: r.updates, words: r.words.split('\n') }); editor?.respell();
       if (r.action === 'clear') await host.invoke('clearProblems');
       else if (r.action === 'check') {
         shelf.latest = (await host.invoke('checkUpdate')).latest;

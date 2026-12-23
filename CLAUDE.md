@@ -14,7 +14,7 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
   `markdown.js`, `manuscript.js` and `replace.js` run on both sides. `ui.js` and `ui.css` know nothing about books.
 - `src/engine/vendor/burrow-ui/`: the suite's shared look, copied unchanged from its version tag (see its README). Use its parts (`bu-btn`, `bu-btn2`, `bu-tab`, `bu-field`…) and values (`--bu-…`), never a fixed colour, except for things that are paper: the book cover and the export preview.
   Plain elements are styled in `@layer base`, below the parts. Anything someone writes on carries `data-bu-still`.
-- An app that hosts the screens sets their look with `tell('look', { skin, theme, wave, magnetic, colour })` once the page has loaded, and again when it changes.
+- An app that hosts the screens sets their look with `tell('look', { skin, theme, wave, ripple, magnetic, colour })` once the page has loaded, and again when it changes.
 - `vendor/prosemirror.js` is generated: see `tools/prosemirror/README.md`.
 
 ## Rules

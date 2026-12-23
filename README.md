@@ -1,6 +1,6 @@
 # Burrow Writer
 
-A free, open-source app for writing novels. It looks like a composition notebook, works offline, and keeps your book
+A free, open-source app for writing novels. It can look like a composition notebook, works offline, and keeps your book
 as ordinary files you can open with anything.
 
 **Built with AI coding tools. Contains no AI, and never sends your writing anywhere.**

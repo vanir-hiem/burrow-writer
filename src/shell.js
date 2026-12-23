@@ -15,7 +15,8 @@ const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIso
 
 // contents(): the page's webContents. window(): the window file windows belong to. dir: Burrow Writer's settings folder.
 // stateDir and errlog: where the host app keeps its own state and errors. onSettings runs after settings change.
-function createShell({ contents, window, dir, stateDir = dir, errlog, documents, embedded = false, resume, onSettings = () => {} }) {
+// quit(): closes the app. Give it only when Burrow Writer itself is the app: it turns on updating from inside.
+function createShell({ contents, window, dir, stateDir = dir, errlog, documents, embedded = false, resume, quit, onSettings = () => {} }) {
   const own = core.createConfig({ dir, defaults: DEFAULTS, cipher: core.electronCipher(safeStorage) }); own.init();
   const config = shared(own), store = core.createStore({ dir: stateDir }); store.init();
   const log = errlog || core.createErrlog({ store, config });
@@ -28,8 +29,11 @@ function createShell({ contents, window, dir, stateDir = dir, errlog, documents,
     save: async ({ name, ext, label }) => (await dialog.showSaveDialog(window(), { title: 'Export', defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: label, extensions: [ext] }] })).filePath,
     folder: async (from) => (await dialog.showOpenDialog(window(), { title: 'Where to keep your books', defaultPath: from, properties: ['openDirectory', 'createDirectory'] })).filePaths[0],
   };
+  const updater = quit && core.createUpdater({
+    repo: 'vanir-hiem/burrow-writer', version, dir, asset: /^Burrow-Writer-Setup-[\d.]+\.exe$/, onChange: (v) => { if (['downloading', 'installing'].includes(v.state)) tell('updating', v); },
+  });
   const host = createHost({
-    config, store, errlog: log, http: core.createHttp({ userAgent: 'burrow-writer' }), version, paper, pick, documents, embedded, resume,
+    config, store, errlog: log, updater: updater && { check: updater.check, install: () => updater.install({ ready: finish, quit }) }, version, paper, pick, documents, embedded, resume,
     pdf: createPdf({ BrowserWindow, dir: app.getPath('temp'), paper }), show: (f) => shell.showItemInFolder(f), openFile: (f) => shell.openPath(f),
   });
 
@@ -37,7 +41,7 @@ function createShell({ contents, window, dir, stateDir = dir, errlog, documents,
   const ours = (e) => e.sender === contents() && e.senderFrame?.url === PAGE_URL;
   const tell = (...a) => { const wc = contents(); if (wc && !wc.isDestroyed()) wc.send('writer:event', ...a); };
   const on = {
-    'writer:release': () => shell.openExternal(host.releases),
+    'writer:release': () => shell.openExternal('https://github.com/vanir-hiem/burrow-writer/releases/latest'),
     'writer:problem': (_e, msg) => logErr('Writer window', String(msg).slice(0, 400)),
     'writer:closing': (_e, saved) => answer?.(saved === true),
   };
@@ -94,7 +98,7 @@ function createShell({ contents, window, dir, stateDir = dir, errlog, documents,
     for (const [name, fn] of Object.entries(on)) ipcMain.off(name, fn);
     ipcMain.removeHandler('writer:invoke'); ipcMain.removeHandler('writer:spell');
   }
-  return { page: PAGE, webPreferences, config, host, logErr, tell, wire, finish, closeAnyway, stop };
+  return { page: PAGE, webPreferences, config, host, updater, logErr, tell, wire, finish, closeAnyway, stop };
 }
 
 module.exports = { createShell };

@@ -42,8 +42,8 @@ app.whenReady().then(() => {
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   // The title bar and menus match the skin. Only Notebook and Paper come in both light and dark.
   const theme = ({ theme: t, skin }) => { nativeTheme.themeSource = ['notebook', 'paper'].includes(skin) ? t : ['sunrise', 'lilac'].includes(skin) ? 'light' : 'dark'; };
-  writer = createShell({ contents: () => win?.webContents, window: () => win, dir: app.getPath('userData'), documents: process.env.BURROW_DOCUMENTS || app.getPath('documents'), onSettings: theme });
+  writer = createShell({ contents: () => win?.webContents, window: () => win, dir: app.getPath('userData'), documents: process.env.BURROW_DOCUMENTS || app.getPath('documents'), onSettings: theme, quit: () => win?.close() });
   theme(writer.config.get()); openWindow();
   const check = async () => { const r = await writer.host.dailyCheck(); if (r?.latest) writer.tell('update', r.latest); };
-  setTimeout(check, 5000); setInterval(check, 6 * 36e5);
+  setTimeout(() => { writer.updater.tidy(); check(); }, 5000); setInterval(check, 6 * 36e5);
 });

@@ -8,24 +8,18 @@ const docx = require('./docx');
 const epub = require('./epub');
 const markdown = require('../engine/markdown');
 const manuscript = require('../engine/manuscript');
+const { newer } = require('burrow-core');
 
-const REPO = 'vanir-hiem/burrow-writer';
 const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Atkinson Hyperlegible', 'Courier New'];
 const DEFAULTS = { skin: 'notebook', wave: true, magnetic: true, colour: '#3ef0ff', theme: 'system', font: FONTS[0], size: 19, spelling: true, updates: true, folder: '', words: [], window: null, tipsDone: false, author: '' };
 const FORMATS = { word: ['docx', 'Word document'], pdf: ['pdf', 'PDF'], md: ['md', 'Markdown'], epub: ['epub', 'Ebook'] };
-
-const newer = (a, b) => {
-  const x = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(a || ''), y = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(b || '');
-  if (!x || !y) return false;
-  for (let k = 1; k < 4; k++) if (+x[k] !== +y[k]) return +x[k] > +y[k];
-  return false;
-};
 
 // Burrow Writer and an app that hosts its screens share one settings file, so read it again before each change.
 const shared = (config) => ({ ...config, save: (p) => { config.init(); return config.save(p); } });
 
 // embedded: the screens are inside another app, which sets the colours and brings new versions. resume(): a book to reopen.
-function createHost({ config, store, errlog, version, documents, pick, pdf, show, openFile, http, paper, embedded = false, resume = () => null }) {
+// updater: { check, install } for the app that brings its own new versions; an embedded one has none.
+function createHost({ config, store, errlog, version, documents, pick, pdf, show, openFile, updater, paper, embedded = false, resume = () => null }) {
   const root = () => config.get().folder || path.join(documents, 'Burrow Writer');
   const books = createBooks({ root });
   const settings = () => { const { window, ...s } = config.get(); return { ...s, folder: root(), fonts: FONTS, embedded }; };
@@ -33,23 +27,27 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
   const closeAll = () => books.openIds().forEach(id => books.close(id));
 
   async function checkUpdate() {
-    let rel;
-    try { rel = await http(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } }); } catch (e) {
-      if (e.status !== 404) throw new Error('Couldn’t reach GitHub to check. Try again later.');
-      rel = {}; // nothing released yet
-    }
-    store.set('checkedAt', Date.now());
-    const latest = newer(rel.tag_name, version) ? rel.tag_name.replace(/^v/, '') : null;
-    store.set('latest', latest);
-    return { latest };
+    const v = await updater.check();
+    if (v.state === 'error') throw new Error(v.msg);
+    store.set('checkedAt', Date.now()); store.set('latest', v.latest);
+    return { latest: v.latest };
   }
   async function dailyCheck() {
-    if (!config.get().updates || Date.now() - store.get('checkedAt', 0) < 864e5) return null;
+    if (!updater || !config.get().updates || Date.now() - store.get('checkedAt', 0) < 864e5) return null;
     try { return await checkUpdate(); } catch { return null; } // being offline is normal, so it isn't noted as a problem
   }
 
   const ops = {
-    shelf: () => ({ ...shelf(), resume: resume() }), checkUpdate,
+    shelf: () => ({ ...shelf(), resume: resume() }),
+    ...(updater && {
+      checkUpdate,
+      // Downloads it, saves the book, then starts the installer. Checks first: the list of files isn't kept between starts.
+      async installUpdate() {
+        await checkUpdate();
+        const r = await updater.install(); if (!r.ok) { errlog?.record('Update', r.msg); throw new Error(r.msg); }
+        return { ok: true };
+      },
+    }),
     create: ({ title, author, color }) => { if (author) config.save({ author: String(author).slice(0, 300) }); return { id: books.create({ title, author, color }) }; },
     sample: () => ({ id: books.create(require('./sample')) }),
     open: ({ id, force }) => books.open(id, { force: force === true }),
@@ -129,7 +127,7 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
     if (!Object.hasOwn(ops, name)) throw new Error('Unknown request.');
     return ops[name](arg && typeof arg === 'object' ? arg : {});
   }
-  return { invoke, books, dailyCheck, closeAll, settings, releases: `https://github.com/${REPO}/releases/latest` };
+  return { invoke, books, dailyCheck, closeAll, settings };
 }
 
-module.exports = { createHost, shared, DEFAULTS, newer };
+module.exports = { createHost, shared, DEFAULTS };

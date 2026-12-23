@@ -1,5 +1,10 @@
 # Changelog
 
+## New in 0.5.0:
+
+- Updates install from inside the app. When a new version is out, press "Version … is out" on the first page, or Check for a new version in Settings, then Update and restart. Your book is saved first, the download is checked, and the old installer is deleted
+- This is the last version you need to download yourself. The version check can still be turned off in Settings
+
 ## New in 0.4.0:
 
 - Nine skins, shared with the other Burrow apps. Writer still opens in Notebook; pick another in Settings and see it straight away

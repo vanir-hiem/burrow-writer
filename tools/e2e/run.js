@@ -209,6 +209,15 @@ const checks = {
     picks(a, { menu: 'house' }); await menuAt('huose'); await a.until("document.querySelector('#ed').innerText.includes('The house of')");
   },
 
+  async 'an update saves the book, starts the installer once and closes the app; a bad download does neither'(open) {
+    const a = await open(), name = 'Burrow-Writer-Setup-99.0.0.exe', sum = require('crypto').createHash('sha256').update('new version').digest('hex'), ran = path.join(a.dir, 'installed.json');
+    const update = async () => { await a.click('[data-a=settings]'); await a.js("document.querySelector('[data-v=check]').closest('details').open=true"); await a.click('[data-v=check]'); await a.until("document.querySelector('#toast button')"); await a.click('#toast button', 'Update'); await a.until("document.querySelector('dialog[open]')?.textContent.includes('99.0.0')"); await shot(a, 'update'); await press(a, 'Update and restart'); };
+    await newBook(a, 'Updated'); await a.click('#tip button', 'Skip');
+    picks(a, { release: { version: '99.0.0', files: { [name]: 'tampered', [`${name}.sha256`]: `${sum}  ${name}` } } }); await update(); await a.until("document.querySelector('#toast')?.textContent.includes('checksum')"); assert.ok(!fs.existsSync(ran), 'a changed file never runs');
+    picks(a, { release: { version: '99.0.0', files: { [name]: 'new version', [`${name}.sha256`]: `${sum}  ${name}` } } }); await a.click('#ed'); await a.type('Last words.'); await update();
+    assert.equal(await Promise.race([a.gone.then(() => true), wait(8000).then(() => false)]), true, 'closes'); assert.deepEqual(JSON.parse(read(ran)), [name, '/S', 'new version']); assert.match(scenes(a)[0], /Last words\./);
+  },
+
   async 'a 150,000 word book stays quick'(open) {
     const dir = temp(), root = path.join(dir, 'docs', 'Burrow Writer', 'Big'); fs.mkdirSync(path.join(root, 'scenes'), { recursive: true });
     const para = 'The mud had cracked into plates, and the plates held. June went first. She tested each one with her heel, the way you test ice, and Teo stepped where she had stepped, counting under his breath as they went on.', id = (n) => `aa${String(n).padStart(4, '0')}`;

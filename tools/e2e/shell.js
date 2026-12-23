@@ -17,4 +17,16 @@ Menu.prototype.popup = function popup() {
 setInterval(() => { if (fs.existsSync(path.join(dir, 'close'))) { fs.rmSync(path.join(dir, 'close')); BrowserWindow.getAllWindows()[0]?.close(); } }, 50);
 // The window opens far off the screen and never takes the keyboard, so a run doesn't get in the way of whoever is at the computer.
 BrowserWindow.prototype.show = function show() { this.setSkipTaskbar(true); this.setPosition(-6000, 0); this.showInactive(); };
+// A pretend release on GitHub (picks.release: its version and files), and an installer that is only written down, never run.
+const web = globalThis.fetch, childProcess = require('child_process'), spawn = childProcess.spawn;
+globalThis.fetch = async (url, o) => {
+  const r = picks().release; if (!r || !String(url).includes('github')) return web(url, o);
+  if (String(url).includes('api.github.com')) return Response.json({ tag_name: `v${r.version}`, assets: Object.keys(r.files).map(name => ({ name, size: r.files[name].length, browser_download_url: `https://github.com/vanir-hiem/burrow-writer/releases/download/v${r.version}/${name}` })) });
+  return new Response(r.files[path.basename(String(url))]);
+};
+childProcess.spawn = (file, args, o) => {
+  if (!/Setup/.test(file)) return spawn(file, args, o);
+  fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify([path.basename(file), ...args, fs.readFileSync(file, 'utf8')]));
+  const c = new (require('events'))(); c.unref = () => {}; setImmediate(() => c.emit('spawn')); return c;
+};
 require('../../src/main.js');

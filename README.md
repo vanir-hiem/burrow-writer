@@ -44,8 +44,9 @@ Backups sit beside the book, so they won't survive a lost laptop: copy the folde
 
 ## What goes over the internet
 
-One thing: once a day the app asks GitHub whether a newer version exists. Turn it off in Settings. There is no account,
-no analytics, and no sync.
+One thing: once a day the app asks GitHub whether a newer version exists. Turn it off in Settings. If there is one, it
+downloads only when you press Update, and installs only if it matches the checksum published with it. There is no
+account, no analytics, and no sync.
 
 ## Build it yourself
 

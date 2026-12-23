@@ -349,7 +349,7 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button class="bu-tab" data-v="${v}" aria-pr
 <div id="start"><h1>${any ? 'Start a new book.' : 'Put your name on it.'}</h1><p>Fill in the label, pick a cover and start writing. You can change all of it later.</p>
 <div class="sw" role="group" aria-label="Cover colour">${COLOURS.map(([c, n]) => `<button data-c="${c}" style="--c:${c}" aria-label="${n}" title="${n}" aria-pressed="${c === draft.color}"></button>`).join('')}</div><button class="bu-btn" data-a="create">Open the book</button>
 <h2>${any ? 'Or carry on with' : 'Or look around first'}</h2><div class="shelf">${shelf.books.map(b => `<button data-b="${esc(b.id)}" title="${esc(b.title)}">${cover(b.color, tag)}<b>${esc(b.title)}</b></button>`).join('')}${shelf.books.some(b => b.title === SAMPLE) ? '' : `<button data-a="sample">${cover('#233a80', tag)}<b>${SAMPLE}</b>Sample novel</button>`}</div>
-<div id="shelf-tools"><button class="imp" data-a="import">Bring in a Word or Markdown file</button><button class="imp" data-a="settings">Settings</button>${shelf.latest ? `<button class="imp" data-a="release">Version ${esc(shelf.latest)} is out</button>` : ''}</div>
+<div id="shelf-tools"><button class="imp" data-a="import">Bring in a Word or Markdown file</button><button class="imp" data-a="settings">Settings</button>${shelf.latest ? `<button class="imp" data-a="update">Version ${esc(shelf.latest)} is out</button>` : ''}</div>
 <small>No account, no AI, no internet needed. Each book is a folder of ordinary files in ${esc(shelf.settings.folder)}.</small></div></div>`;
   }
 
@@ -509,7 +509,11 @@ ${inBook() ? VIEWS.map(([v, t]) => `<button class="bu-tab" data-v="${v}" aria-pr
       if (r.left.length) await ask({ title: 'Brought in, with a few things left out', body: `<p>Burrow Writer keeps text, headings, bold, italics and breaks. Left out: ${esc(r.left.join(', '))}. Your original file hasn’t changed.</p>`, actions: [['ok', 'Got it']] });
       else toast(`Brought in ${r.chapters === 1 ? '1 chapter' : `${r.chapters} chapters`}. Your original file hasn’t changed.`);
     },
-    release: () => host.openRelease(),
+    async update() {
+      const r = await ask({ title: `Version ${shelf.latest} is out`, body: '<p>Burrow Writer downloads it, saves your book, and opens again in the new version. It takes about a minute.</p>', actions: [['ok', 'Update and restart'], ['news', 'See what’s new'], ['', 'Not now']] });
+      if (r.action === 'news') host.openRelease();
+      if (r.action === 'ok') await host.invoke('installUpdate');
+    },
     async settings() {
       const s = shelf.settings, probs = await host.invoke('problems');
       const keys = [['Ctrl B, Ctrl I', 'Bold, italic'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl Enter', 'Scene break'], ['Ctrl Shift N', 'New scene'], ['Ctrl Shift S', 'Take snapshot'], ['Ctrl Shift F, Esc', 'Focus mode on, off'], ['Ctrl F', 'Find in the whole book'], ['Ctrl H', 'Find and replace'], ['Alt ↑, Alt ↓', 'Move the selected scene in the list']];
@@ -536,7 +540,7 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
       if (r.action === 'clear') await host.invoke('clearProblems');
       else if (r.action === 'check') {
         shelf.latest = (await host.invoke('checkUpdate')).latest;
-        if (shelf.latest) toast(`Version ${shelf.latest} is out.`, 'See what’s new', A.release); else toast('You have the newest version.');
+        if (shelf.latest) toast(`Version ${shelf.latest} is out.`, 'Update', () => run(A.update)); else toast('You have the newest version.');
         if (!S) drawShelf();
       } else if (r.action === 'folder') {
         if (S) { toast('Close this book first (Books, top left), then change the folder.'); return; }
@@ -654,6 +658,7 @@ ${probs.length ? `<details><summary>Recent problems</summary><div class="scroll"
   host.on(async (what, value) => {
     if (what === 'closing') host.closing(await save());
     else if (what === 'words') { shelf.settings = (await host.invoke('shelf')).settings; editor?.respell(); } else if (what === 'look') look(value); else if (what === 'update') { shelf.latest = value; if (!S) drawShelf(); }
+    else if (what === 'updating' && (value.state === 'installing' || value.pct % 20 === 0)) toast(value.state === 'installing' ? 'Saving your book and updating. Burrow Writer opens again by itself.' : `Downloading version ${value.latest}: ${value.pct}%`);
   });
   addEventListener('error', (e) => host.problem(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
   addEventListener('unhandledrejection', (e) => host.problem(e.reason?.message || e.reason));

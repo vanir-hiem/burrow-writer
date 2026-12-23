@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const core = require('burrow-core');
-const { createHost, DEFAULTS, newer } = require('../src/host');
+const { createHost, DEFAULTS } = require('../src/host');
 const { createSpell } = require('../src/host/spell');
 const { fromBook } = require('../src/engine/manuscript');
 
@@ -14,7 +14,7 @@ function setup(over = {}) {
   const config = core.createConfig({ dir, defaults: DEFAULTS, cipher: core.plainCipher, allowPlain: true }); config.init();
   const store = core.createStore({ dir }); store.init();
   const shown = [];
-  const host = createHost({ config, store, version: '0.1.0', documents: dir, pick: { open: async () => picks.open, save: async (o) => { picks.asked = o; return picks.save; }, folder: async () => picks.folder, note: async () => picks.note }, openFile: async (f) => { shown.push(f); return picks.openError || ''; }, pdf: async (book) => Buffer.from(`PDF ${book.title}`), show: (f) => shown.push(f), http: async () => ({}), paper: 'letter', ...over });
+  const host = createHost({ config, store, version: '0.1.0', documents: dir, pick: { open: async () => picks.open, save: async (o) => { picks.asked = o; return picks.save; }, folder: async () => picks.folder, note: async () => picks.note }, openFile: async (f) => { shown.push(f); return picks.openError || ''; }, pdf: async (book) => Buffer.from(`PDF ${book.title}`), show: (f) => shown.push(f), updater: { check: async () => ({ latest: null, state: 'current' }), install: async () => ({ ok: true }) }, paper: 'letter', ...over });
   return { dir, host, picks, config, shown };
 }
 
@@ -81,20 +81,22 @@ test('changing the books folder closes open books and looks in the new place', a
   picks.folder = path.join(dir, 'elsewhere'); fs.mkdirSync(picks.folder);
   assert.equal((await host.invoke('pickFolder')).books.length, 0); assert.deepEqual(host.books.openIds(), []);
 });
-test('newer versions are recognised', () => {
-  assert.ok(newer('v0.2.0', '0.1.9')); assert.ok(newer('0.10.0', '0.9.0')); assert.ok(!newer('0.1.0', '0.1.0')); assert.ok(!newer('junk', '0.1.0')); assert.ok(!newer(undefined, '0.1.0'));
+const updater = (over) => ({ check: async () => ({ latest: '0.2.0', state: 'available' }), install: async () => ({ ok: true }), ...over });
+test('the update check says what is new, and why when it can’t tell', async () => {
+  const { host } = setup({ updater: updater() });
+  assert.deepEqual(await host.invoke('checkUpdate'), { latest: '0.2.0' }); assert.equal((await host.invoke('shelf')).latest, '0.2.0');
+  await assert.rejects(setup({ updater: updater({ check: async () => ({ state: 'error', msg: 'Couldn’t reach GitHub.' }) }) }).host.invoke('checkUpdate'), /reach GitHub/);
 });
-test('the update check says what is new, and only links to our own releases', async () => {
-  const { host } = setup({ http: async () => ({ tag_name: 'v0.2.0', html_url: 'https://evil.example/' }) });
-  assert.deepEqual(await host.invoke('checkUpdate'), { latest: '0.2.0' });
-  const off = setup({ http: async () => { throw Object.assign(new Error('HTTP 404'), { status: 404 }); } }).host;
-  assert.deepEqual(await off.invoke('checkUpdate'), { latest: null });
-  await assert.rejects(setup({ http: async () => { throw new Error('fetch failed'); } }).host.invoke('checkUpdate'), /reach GitHub/);
+test('a failed update says why, and an app that hosts the screens has no updating at all', async () => {
+  await assert.rejects(setup({ updater: updater({ install: async () => ({ ok: false, msg: 'No match.' }) }) }).host.invoke('installUpdate'), /No match/);
+  const inside = setup({ updater: undefined, embedded: true }).host;
+  await assert.rejects(inside.invoke('installUpdate'), /Unknown/); assert.equal(await inside.dailyCheck(), null);
 });
-test('the automatic update check respects the setting and runs once a day', async () => {
-  let calls = 0; const s = setup({ http: async () => { calls++; return { tag_name: 'v0.1.0' }; } });
-  await s.host.dailyCheck(); await s.host.dailyCheck(); assert.equal(calls, 1);
-  const t = setup({ http: async () => { calls++; return {}; } }); await t.host.invoke('settings', { updates: false }); await t.host.dailyCheck(); assert.equal(calls, 1);
+test('the automatic update check respects the setting, runs once a day, and is quiet when offline', async () => {
+  let calls = 0; const count = updater({ check: async () => { calls++; return { latest: null, state: 'current' }; } });
+  const s = setup({ updater: count }); await s.host.dailyCheck(); await s.host.dailyCheck(); assert.equal(calls, 1);
+  const t = setup({ updater: count }); await t.host.invoke('settings', { updates: false }); await t.host.dailyCheck(); assert.equal(calls, 1);
+  assert.equal(await setup({ updater: updater({ check: async () => ({ state: 'error', msg: 'x' }) }) }).host.dailyCheck(), null);
 });
 test('spelling works offline, with curly apostrophes and the writer’s own words', () => {
   let words = []; const sp = createSpell(() => words);

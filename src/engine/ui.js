@@ -45,9 +45,9 @@
     if (o.skin) localStorage.setItem('skin', BurrowUI.setSkin(o.skin));
     html.dataset.theme = o.theme === 'light' || o.theme === 'dark' ? o.theme : '';
     html.classList.toggle('ink', o.colour === '#000000');
-    BurrowUI.start({ wave: o.wave, magnetic: o.magnetic, colour: o.colour, pull: '.bu-btn,.bu-btn2,.bu-tab:not(#tree *)' });
+    BurrowUI.start({ wave: o.wave, ripple: o.ripple !== false, magnetic: o.magnetic, colour: o.colour, pull: '.bu-btn,.bu-btn2,.bu-tab:not(#tree *)' });
   }
-  BurrowUI.setSkin(localStorage.getItem('skin') || 'notebook');
+  BurrowUI.setSkin(localStorage.getItem('skin') || 'glass');
   // While someone writes, everything holds still, even with the pointer resting on a button. Moving the pointer brings it back.
   document.addEventListener('keydown', (e) => {
     const html = document.documentElement; if ('buStill' in html.dataset || !e.target.closest?.('[data-bu-still]')) return;

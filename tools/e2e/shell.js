@@ -29,4 +29,18 @@ childProcess.spawn = (file, args, o) => {
   fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify([path.basename(file), ...args, fs.readFileSync(file, 'utf8')]));
   const c = new (require('events'))(); c.unref = () => {}; setImmediate(() => c.emit('spawn')); return c;
 };
+// INSIDE=1: the screens as another app shows them. It says how they look (picks.look, sent again when that changes) and may add css, as Burrow Owner does.
+if (process.env.INSIDE) {
+  const real = require('../../src/shell'), { createShell } = real;
+  real.createShell = (o) => {
+    const w = createShell({ ...o, embedded: true, quit: undefined }), wire = w.wire; let sent = '', key = null;
+    const dress = async () => {
+      const p = picks(), now = JSON.stringify([p.look, p.css]), wc = o.contents(); if (!p.look || now === sent || !wc) return;
+      sent = now; const old = key; key = p.css ? await wc.insertCSS(p.css) : null; if (old) wc.removeInsertedCSS(old);
+      w.tell('look', p.look);
+    };
+    w.wire = (wc) => { wire(wc); wc.on('did-finish-load', () => { sent = ''; dress(); setInterval(dress, 50); }); };
+    return { ...w, updater: { tidy() {} } };
+  };
+}
 require('../../src/main.js');

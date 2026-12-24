@@ -1,12 +1,14 @@
 'use strict';
-// End-to-end check of the real app: node tools/e2e/run.js [screenshot folder]
+// End-to-end check of the real app: node tools/e2e/run.js [screenshot folder] [part of a check's name]
+// SKIN=glass runs it all in that look, and INSIDE=1 as inside another app that hands the look in.
 // Each check starts its own copy on its own throwaway folders, a few at a time.
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { start, temp, wait } = require('./app');
+const burrow = require('../../src/engine/vendor/burrow-ui/check.js');
 
-const shots = process.argv[2];
+const shots = process.argv[2], INSIDE = !!process.env.INSIDE;
 const CTRL = 2, SHIFT = 8, ALT = 1;
 const read = (f) => fs.readFileSync(f, 'utf8');
 const book = (a) => path.join(a.books, fs.readdirSync(a.books)[0]);
@@ -15,10 +17,11 @@ const list = (a) => JSON.parse(read(path.join(book(a), 'book.json')));
 const saved = (a) => a.until("document.querySelector('#stat .r')?.textContent==='Saved'");
 const text = (a) => a.js("document.querySelector('#ed .ProseMirror').innerText");
 const press = async (a, label) => { await a.until(`[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.includes(${JSON.stringify(label)}))`); await a.click('dialog[open] button', label); };
-const picks = (a, o) => fs.writeFileSync(path.join(a.dir, 'picks.json'), JSON.stringify(o));
+const picks = (a, o) => { const f = path.join(a.dir, 'picks.json'); let look = {}; try { const p = JSON.parse(read(f)); look = { look: p.look, css: p.css }; } catch { /* none yet */ } fs.writeFileSync(f, JSON.stringify({ ...look, ...o })); };
 const newBook = async (a, title) => { await a.until("document.querySelector('#nt')"); await a.click('#nt'); await a.type(title); await a.click('#na'); await a.type('Ada Quill'); await a.click('[data-a=create]'); await a.until("document.querySelector('#ed .ProseMirror')"); };
 const sample = async (a) => { await a.until("document.querySelector('[data-a=sample]')"); await a.click('[data-a=sample]'); await a.until("document.querySelector('#ed p')"); };
-const shot = async (a, name) => { if (shots) { await wait(250); await a.shot(path.join(shots, `${name}.png`)); } };
+// Every place worth a picture is also checked for old shapes: boxes, pills, words cut off, a second filled button.
+const shot = async (a, name) => { await wait(shots ? 450 : 60); if (shots) await a.shot(path.join(shots, `${name}.png`)); assert.deepEqual(await a.js(`(${burrow.page})()`), [], name); };
 
 const checks = {
   async 'a force-quit while typing loses at most a few seconds'(open) {
@@ -68,28 +71,48 @@ const checks = {
     await a.key('s', CTRL | SHIFT); await press(a, 'Take snapshot'); await a.until("document.querySelector('[data-compare]')"); await a.click('#ed'); await a.key('End', CTRL); await a.type(' CHANGED'); await a.click('[data-compare]'); await shot(a, 'compare'); await press(a, 'Go back to this snapshot');
     await a.until("!document.querySelector('#ed').innerText.includes('CHANGED')"); await a.until("document.querySelectorAll('[data-compare]').length===2");
     // settings: font, dark and light
-    await a.click('[data-a=settings]'); await a.js("document.querySelector('#s1').value='light';document.querySelector('#s2').value='Courier New'"); await shot(a, 'settings'); await press(a, 'Save settings'); await wait(200);
+    await a.click('[data-a=settings]'); await a.until("document.querySelector('#s2')"); await a.js("(e=>{if(e)e.value='light'})(document.querySelector('#s1'));document.querySelector('#s2').value='Courier New'"); await shot(a, 'settings'); await press(a, 'Save settings'); await wait(200);
     assert.match(await a.js("getComputedStyle(document.querySelector('#ed')).fontFamily"), /^"Courier New"/); await shot(a, 'light');
     // back to a backup
     await a.click('[data-a=saved]'); await a.until("document.querySelector('dialog[open] [data-v]')"); await shot(a, 'backups'); await a.js("[...document.querySelectorAll('dialog[open] [data-v]')].at(-1).click()"); await press(a, 'Go back'); await a.until("document.querySelectorAll('#tree [data-s]').length===7");
     await a.size(700, 800); await shot(a, 'narrow'); return a;
   },
 
-  async 'skins: shown while you pick, put back by Cancel, kept by Save, and still while you write'(open) {
-    let a = await open(); await sample(a); await a.size(1360, 860); const skin = () => a.js('document.documentElement.dataset.buSkin');
-    const pick = (id) => a.js(`(()=>{const e=document.querySelector('#s0');e.value='${id}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-    assert.equal(await skin(), 'notebook'); await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), false);
-    await pick('midnight'); assert.equal(await skin(), 'midnight'); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), true); await press(a, 'Cancel'); await wait(100); assert.equal(await skin(), 'notebook');
-    const at = await a.js("(()=>{const r=document.querySelector('[data-a=focus]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()"), ring = () => a.js("document.querySelector('#bu-ring').style.display==='block'");
-    await a.click('#ed'); await a.move(at[0] - 3, at[1]); await a.move(...at); await a.until("document.querySelector('#bu-ring').style.display==='block'"); await a.type('x'); await a.key('End'); await wait(500); assert.equal(await ring(), false, 'nothing moves while you write');
-    await a.move(at[0] - 60, at[1]); await a.move(...at); await a.until("document.querySelector('#bu-ring').style.display==='block'");
+  async 'looks: shown while you pick, put back by Cancel, kept by Save, and still while you write'(open) {
+    let a = await open({ skin: 'notebook' }); await sample(a); await a.size(1360, 860); const skin = () => a.js('document.documentElement.dataset.buSkin'), thread = () => a.js("document.documentElement.style.getPropertyValue('--bu-here-set')");
+    const settings = async () => { await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); }, pick = (id) => a.js(`document.querySelector('#s0 [value=${id}]').click()`), save = async () => { await press(a, 'Save settings'); await a.until("!document.querySelector('dialog')"); };
+    assert.equal(await skin(), 'notebook'); await settings(); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), false);
+    await pick('midnight'); assert.equal(await skin(), 'midnight'); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), true); await a.click('#s4 [aria-label=Pink]'); assert.equal(await thread(), '#ff4fd8'); await press(a, 'Cancel'); await wait(100); assert.equal(await skin(), 'notebook'); assert.equal(await thread(), '');
+    // a button leans toward the pointer, but not while someone writes
+    const at = await a.js("(()=>{const r=document.querySelector('[data-a=focus]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()"), leans = "!!document.querySelector('.bu-near')";
+    await a.click('#ed'); await a.move(at[0] - 3, at[1]); await a.move(at[0] + 12, at[1]); await a.until(leans); await a.type('x'); await a.key('End'); await wait(500); assert.equal(await a.js(leans), false, 'nothing moves while you write');
+    await a.move(at[0] - 60, at[1]); await a.move(at[0] + 12, at[1]); await a.until(leans); assert.equal(await a.js("[...document.querySelectorAll('.bu-pull')].some(e=>e.closest('[data-bu-still],#tree'))"), false);
+    // the page someone writes on stays exactly where it is: a new look, a message, words arriving
+    await a.key('End', CTRL); await a.type(' word'.repeat(150)); await a.key('Home', CTRL); await a.js("(()=>{const p=document.querySelector('#paper');p.scrollTop=140;getSelection().setPosition(document.querySelector('#ed p:nth-child(2)').firstChild,9)})()"); await wait(400);
+    const spot = () => a.js("(()=>{const s=getSelection(),r=document.querySelector('#stitle').getBoundingClientRect();return[document.querySelector('#paper').scrollTop,s.anchorNode.data.slice(0,12),s.anchorOffset,Math.round(r.top),Math.round(r.left),document.activeElement.className,document.querySelectorAll('#paper .bu-thread,#paper .bu-page,#paper.bu-page').length]})()"), was = await spot(); assert.ok(was[0] > 100);
+    await a.key('s', CTRL); await a.until("document.querySelector('#toast')"); await wait(500); assert.deepEqual(await spot(), was, 'a message'); await a.js("UI.look({skin:'daylight',colour:'#ff4fd8',calm:false,magnetic:true})"); await wait(500); assert.deepEqual(await spot(), was, 'a look'); await a.js("UI.look({skin:'notebook',colour:'',calm:false,magnetic:true})");
     for (const id of await a.js('Object.keys(BurrowUI.SKINS)')) {
-      await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); await pick(id); await shot(a, `skin-${id}-settings`); await press(a, 'Save settings'); await a.until("!document.querySelector('dialog')"); assert.equal(await skin(), id);
-      if (shots) for (const v of ['write', 'board', 'outline']) { await a.click(`[data-v=${v}]`); await shot(a, `skin-${id}-${v}`); }
-      if (shots) { await a.click('[data-a=export]'); await shot(a, `skin-${id}-export`); await a.click('[data-a=write]'); }
+      await settings(); await pick(id); await shot(a, `dialog-settings-${id}`); await save(); assert.equal(await skin(), id);
+      for (const v of ['write', 'board', 'outline']) { await a.click(`[data-v=${v}]`); await shot(a, `${v}-${id}`); }
+      await a.click('[data-a=export]'); await shot(a, `export-${id}`); await a.click('[data-a=write]');
     }
-    await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); await pick('lilac'); await a.js("document.querySelector('[name=wave]').click()"); await press(a, 'Save settings'); await a.until("!document.documentElement.classList.contains('bu-waves')");
-    await saved(a); await a.close(); a = await open({ dir: a.dir }); await a.until("document.querySelector('#nt')"); assert.equal(await skin(), 'lilac'); assert.equal(await a.js("document.documentElement.classList.contains('bu-waves')"), false); await shot(a, 'skin-lilac-shelf');
+    await settings(); await pick('lilac'); await a.click('#s4 [aria-label=Rose]'); await a.click('[name=calm]'); await save(); await a.until("document.documentElement.classList.contains('bu-calm')");
+    await saved(a); await a.close(); a = await open({ dir: a.dir }); await a.until("document.querySelector('#nt')"); assert.equal(await skin(), 'lilac'); assert.equal(await thread(), '#ff7a90'); assert.equal(await a.js("document.documentElement.classList.contains('bu-calm')"), true);
+  },
+
+  async 'inside another app: it says how the screens look, in the words of before and of now'(open) {
+    const a = await open({ inside: true, skin: 'sunrise' }); await sample(a); await a.size(1180, 820); const html = (code) => a.js(`document.documentElement.${code}`);
+    await a.until("document.documentElement.dataset.buSkin==='sunrise'"); assert.equal(await html("style.getPropertyValue('--bu-here-set')"), '#ff4fd8');
+    const wear = async (look, css = '') => { picks(a, { look, css }); await wait(200); };
+    for (const skin of [...await a.js('Object.keys(BurrowUI.SKINS)'), 'osrs']) {
+      for (const look of [{ skin, wave: true, ripple: true, magnetic: false, colour: '#7dff6a' }, { skin, magnetic: true, colour: '', calm: true }]) {
+        await wear(look, skin === 'osrs' ? ':root{--bu-page:#3e3529;--bu-ink:#ffffff}' : skin === 'glass' ? ':root{--bu-page:transparent;background:none}' : '');
+        assert.equal(await html('dataset.buSkin'), skin === 'osrs' ? 'classic' : skin); if ('calm' in look) assert.equal(await html("classList.contains('bu-calm')"), look.calm); assert.equal(await html("style.getPropertyValue('--bu-here-set')"), look.colour); // Old School is not in the list: its colours come as css
+        if (skin === 'osrs') assert.equal(await a.js('getComputedStyle(document.body).backgroundColor'), 'rgb(62, 53, 41)');
+      }
+      await shot(a, `inside-${skin}`);
+    }
+    await a.click('[data-a=settings]'); await a.until("document.querySelector('#s2')"); assert.equal(await a.js("!!document.querySelector('#s0,[name=colour],[name=calm],[name=updates],[data-v=check]')"), false); await shot(a, 'inside-settings'); await press(a, 'Save settings'); assert.equal(await html('dataset.buSkin'), 'classic');
   },
 
   async 'corkboard, outline and focus mode'(open) {
@@ -211,7 +234,7 @@ const checks = {
 
   async 'an update saves the book, starts the installer once and closes the app; a bad download does neither'(open) {
     const a = await open(), name = 'Burrow-Writer-Setup-99.0.0.exe', sum = require('crypto').createHash('sha256').update('new version').digest('hex'), ran = path.join(a.dir, 'installed.json');
-    const update = async () => { await a.click('[data-a=settings]'); await a.js("document.querySelector('[data-v=check]').closest('details').open=true"); await a.click('[data-v=check]'); await a.until("document.querySelector('#toast button')"); await a.click('#toast button', 'Update'); await a.until("document.querySelector('dialog[open]')?.textContent.includes('99.0.0')"); await shot(a, 'update'); await press(a, 'Update and restart'); };
+    const update = async () => { await a.click('[data-a=settings]'); await a.until("document.querySelector('[data-v=check]')"); await a.click('dialog .bu-head', 'Books folder'); await wait(450); await a.click('[data-v=check]'); await a.until("document.querySelector('#toast button')"); await a.click('#toast button', 'Update'); await a.until("document.querySelector('dialog[open]')?.textContent.includes('99.0.0')"); await shot(a, 'update'); await press(a, 'Update and restart'); };
     await newBook(a, 'Updated'); await a.click('#tip button', 'Skip');
     picks(a, { release: { version: '99.0.0', files: { [name]: 'tampered', [`${name}.sha256`]: `${sum}  ${name}` } } }); await update(); await a.until("document.querySelector('#toast')?.textContent.includes('checksum')"); assert.ok(!fs.existsSync(ran), 'a changed file never runs');
     picks(a, { release: { version: '99.0.0', files: { [name]: 'new version', [`${name}.sha256`]: `${sum}  ${name}` } } }); await a.click('#ed'); await a.type('Last words.'); await update();
@@ -234,15 +257,15 @@ const checks = {
 };
 
 async function run(name) {
-  const made = []; const open = async (o = {}) => { const a = await start({ shell: true, ...o }); made.push(a); return a; };
+  const made = []; const open = async (o = {}) => { const a = await start({ shell: true, inside: INSIDE, ...o }); made.push(a); return a; };
   try {
-    const r = await Promise.race([checks[name](open), wait(45e3).then(() => { throw new Error('Took longer than 45 s'); })]);
+    const r = await Promise.race([checks[name](open), wait(90e3).then(() => { throw new Error('Took longer than 90 s'); })]);
     for (const a of made) { if (!a.expected) assert.deepEqual(a.errors, [], 'no errors in the window'); }
     console.log(`ok    ${name}${typeof r === 'string' ? ` (${r})` : ''}`); return true;
   } catch (e) { console.log(`FAIL  ${name}\n      ${e.stack.split('\n').slice(0, 6).join('\n      ')}`); if (shots && made.at(-1)) await made.at(-1).shot(path.join(shots, 'FAIL.png')).catch(() => {}); return false; } finally { for (const a of made) if (a.child.exitCode === null) a.child.kill(); }
 }
 (async () => {
-  const only = process.argv[3], todo = Object.keys(checks).filter(n => !only || n.includes(only)); let ok = true;
+  const only = process.argv[3], todo = Object.keys(checks).filter(n => (!only || n.includes(only)) && !(INSIDE && /^(looks|an update|a new writer)/.test(n))); let ok = true; // inside, the other app has those
   await Promise.all([1, 2, 3].map(async () => { while (todo.length) ok = await run(todo.shift()) && ok; }));
   process.exit(ok ? 0 : 1);
 })();

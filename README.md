@@ -11,7 +11,7 @@ as ordinary files you can open with anything.
 - **Find and replace** across the whole book, showing every match before anything changes
 - **Saves as you type**, keeps older copies of the whole book, and takes snapshots of a scene before a big rewrite
 - **Word goals**: words a day, words in the book, and a date to finish by. No streaks and no nagging
-- **Nine skins**, in light and dark. The page itself always stays still
+- **Eleven looks**, light and dark. The page itself always stays still
 - **Spelling** checked on your computer, with your own dictionary for names
 - **Brings in** Word and Markdown files, turning headings into chapters and breaks into scenes
 - **Exports** to Word and PDF (standard manuscript, or like a printed book), ebook (EPUB) and Markdown

@@ -1,5 +1,13 @@
 # Changelog
 
+## New in 0.7.0:
+
+- Every screen has a new, quieter look: fewer boxes, one clear button, and words instead of symbols. Your books, files and exports stay exactly as they were
+- A thin line, the thread, shows where you are in the views, the lists and the chapters. Pick its colour in Settings
+- Two new looks, Burrow and Daylight. A new install opens in Burrow. Already have Writer? Your look, colour and Magnetic pull stay as they are
+- The moving outline and its wave are gone. No movement is new: with it on, everything jumps straight to where it ends up
+- The page you write on has no paper edge around it any more. Its font, text size and spacing are still yours
+
 ## New in 0.6.0:
 
 - The outline and its wave are separate now. In Settings, turn off Wave animation to keep a still outline

@@ -4,9 +4,9 @@
 
 - Every screen has a new, quieter look: fewer boxes, one clear button, and words instead of symbols. Your books, files and exports stay exactly as they were
 - A thin line, the thread, shows where you are in the views, the lists and the chapters. Pick its colour in Settings
-- Two new looks, Burrow and Daylight. A new install opens in Burrow. Already have Writer? Your look, colour and Magnetic pull stay as they are
+- Two new looks, Burrow and Daylight. A new install opens in Burrow. Already have Writer? Your look, colour and Magnetic pull stay as they are, except that the old outline colours Cyan and Black now give the look's own colour
 - The moving outline and its wave are gone. No movement is new: with it on, everything jumps straight to where it ends up
-- The page you write on has no paper edge around it any more. Its font, text size and spacing are still yours
+- The writing page is one calm surface: no sheet of paper behind the text, a slightly smaller scene title, and a column that gets wider or narrower with your text size. The font and text size you chose stay exactly the same
 
 ## New in 0.6.0:
 

@@ -99,15 +99,15 @@
 .pg.md{font:14px/1.6 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* two versions side by side */
-.cmp{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;font:16px/1.6 var(--book);margin-top:14px}
-.cmp>div{border-top:1px solid var(--bu-line);padding:14px 6px;max-height:46vh;overflow:auto}.cmp h3{font:700 15px/1.3 var(--bu-font)}
+.cmp{display:grid;grid-template-columns:1fr 1fr;font:16px/1.6 var(--book);margin-top:14px}
+.cmp>div{border-top:1px solid var(--bu-line);padding:14px 24px 14px 6px;max-height:46vh;overflow:auto}.cmp>div+div{border-inline-start:1px solid var(--bu-line);padding-inline:24px 6px}.cmp h3{font:600 21px/1.3 var(--book);margin-bottom:8px}
 .cmp .new{background:color-mix(in srgb,var(--bu-warn) 20%,transparent)}
 
 /* a note */
 #tools.note{border:0;width:100%;max-width:calc(34*19px + 76px);margin:auto;padding:26px 38px 0}#tools.note+#paper{padding-top:18px}
 #tools label{margin:0 6px 0 0;font-size:inherit}
 .note textarea{display:block;width:100%;border:0;background:none;resize:none;padding:0;font:17px/1.7 var(--book);field-sizing:content;min-height:9em;border-radius:2px;outline-offset:8px}
-.note ::placeholder,#ntitle::placeholder{color:var(--bu-faint);opacity:1}
+.note ::placeholder,:is(#stitle,#ntitle)::placeholder{color:var(--bu-faint);opacity:1}
 .note img{display:block;width:100%;border-radius:3px;margin-bottom:16px}
 .pdf{margin-bottom:22px}.pdf p{margin:4px 0 14px;color:var(--bu-muted)}
 
@@ -126,6 +126,8 @@
 #hits .bu-check{display:flex;align-items:baseline;margin:0}#hits .bu-check>input{align-self:flex-start;margin-top:2px}#hits .bu-check>span{overflow-wrap:anywhere}
 del{color:var(--bu-faint)}ins{text-decoration:none;font-weight:700}
 
+@container app (max-width:480px){#tools.note .sp{flex:0 0 100%}#tools.note .sp~.bu-btn3:nth-last-child(2){margin-inline-start:-8px}}
+
 /* smaller windows. What lies over the page is not see-through, in Glass too */
 @container app (max-width:1260px){#panel{position:absolute;right:0;top:0;bottom:0;z-index:4;background:var(--bu-float);box-shadow:-8px 0 30px #0005}#panel .pc{display:flex}}
 @container app (max-width:760px){
@@ -133,5 +135,5 @@ del{color:var(--bu-faint)}ins{text-decoration:none;font-weight:700}
 #top{flex-wrap:wrap;padding-inline:10px;gap:0 4px}#top .name{flex:1 0 60%;order:-1;margin-inline:12px 0}#top .bu-end{order:2;gap:4px}#top .bu-tabs{order:1;gap:0 16px;margin-inline:12px}#top .bu-btn3{padding-inline:9px}
 #first,#export{--room:calc(100cqi - 36px);grid-template-columns:minmax(0,1fr)}#first{padding:28px 20px;justify-items:center}#big{position:static}
 :is(#paper,#board,#outline,#export,#fr){padding-inline:18px}#tools.note{padding-inline:18px}
-.cmp,.two{grid-template-columns:1fr}#outline :is(th,td):nth-child(2){display:none}
+.two{grid-template-columns:1fr}#outline :is(th,td):nth-child(2){display:none}
 #split{display:none}#beside{grid-area:1/1/-1/-1;position:absolute;inset:0;width:100%!important;z-index:3;border:0;background:var(--bu-float)}}

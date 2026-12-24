@@ -9,16 +9,17 @@ const ROOT = path.join(__dirname, '..', '..');
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bw-e2e-'));
 
-async function start({ dir = temp(), docs = path.join(dir, 'docs'), shell = false, inside = false, skin = process.env.SKIN, exe, port = 9400 + Math.floor(Math.random() * 500) } = {}) {
+async function start({ dir = temp(), docs = path.join(dir, 'docs'), shell = false, inside = false, skin = process.env.SKIN, exe } = {}) {
   const env = { ...process.env, BURROW_USER_DATA: path.join(dir, 'settings'), BURROW_DOCUMENTS: docs, INSIDE: inside ? '1' : '' };
   const settings = path.join(dir, 'settings', 'settings.json'); // no update checks: test runs would use up GitHub's hourly limit
   if (!fs.existsSync(settings)) { fs.mkdirSync(path.dirname(settings), { recursive: true }); fs.writeFileSync(settings, JSON.stringify({ updates: false, ...(skin && !inside && { skin }) })); }
   if (inside && skin && !fs.existsSync(path.join(dir, 'picks.json'))) fs.writeFileSync(path.join(dir, 'picks.json'), JSON.stringify({ look: { skin, wave: false, ripple: false, magnetic: true, colour: '#ff4fd8' } }));
+  const active = path.join(dir, 'settings', 'DevToolsActivePort'); fs.rmSync(active, { force: true }); // Chromium picks a free port and writes it here
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(exe || require('electron'), [...(exe ? [] : [shell ? path.join(__dirname, 'shell.js') : ROOT]), `--remote-debugging-port=${port}`, '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], { env, stdio: 'ignore' });
+  const child = spawn(exe || require('electron'), [...(exe ? [] : [shell ? path.join(__dirname, 'shell.js') : ROOT]), '--remote-debugging-port=0', `--user-data-dir=${path.dirname(active)}`, '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], { env, stdio: 'ignore' });
   const gone = new Promise(r => child.once('exit', r));
   let page;
-  for (let k = 0; k < 100 && !page; k++) { await wait(100); try { page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && t.url.includes('index.html')); } catch { /* not up yet */ } }
+  for (let k = 0; k < 100 && !page; k++) { await wait(100); try { page = (await (await fetch(`http://127.0.0.1:${fs.readFileSync(active, 'utf8').split('\n')[0]}/json`)).json()).find(t => t.type === 'page' && t.url.includes('index.html')); } catch { /* not up yet */ } }
   if (!page) { child.kill(); throw new Error('The app did not start.'); }
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; });
   let n = 0; const waiting = new Map(), errors = [];
@@ -32,7 +33,7 @@ async function start({ dir = temp(), docs = path.join(dir, 'docs'), shell = fals
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable'); await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const js = async (code) => { const r = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
   const until = async (code, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(40)) if (await js(`!!(${code})`)) return true; throw new Error(`Waited ${ms} ms for: ${code}`); };
-  const KEYS = { Enter: 13, Backspace: 8, Escape: 27, ArrowUp: 38, ArrowDown: 40, End: 35, Home: 36 };
+  const KEYS = { Enter: 13, Backspace: 8, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowRight: 39, End: 35, Home: 36 };
   const key = async (k, mods = 0) => {
     const p = { key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: KEYS[k] || k.toUpperCase().charCodeAt(0), modifiers: mods };
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...p, ...(k === 'Enter' && !mods ? { text: '\r' } : {}) }); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...p });

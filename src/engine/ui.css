@@ -21,6 +21,8 @@ option,optgroup{background:var(--bu-float);color:var(--bu-ink)}
 h1,h2,h3,p,dl,dd,fieldset{margin:0}fieldset{border:0;padding:0}legend{padding:0}
 }
 [hidden]{display:none!important}
+/* a button that is busy, or has nothing to do, keeps the focus: it looks like :disabled but is not */
+[aria-disabled=true]{opacity:.45;cursor:default}[aria-disabled=true]:active{transform:none}
 html,body,#app{height:100%}
 body{display:flex;flex-direction:column;overflow:hidden}
 .mute{color:var(--bu-muted)}

@@ -228,7 +228,7 @@
     e.innerHTML = `<span>${view === 'write' ? `${num(S.counts[S.sel] || 0)} words in this scene` : `${num(total(scenes()))} words in the book`}</span><button class="goal" data-a="goals"><span class="bu-meter"><i style="width:${Math.min(100, t / g * 100)}%"></i></span>${t >= g ? `Today’s goal met: ${num(t)} words` : `${num(t)} of ${num(g)} words today`}</button><button class="r" data-a="saved"></button>`;
     drawState();
   }
-  function drawState() { const b = $('#stat .r'); if (b) { b.textContent = state === 'failed' ? 'Not saved. Trying again…' : state; for (const c of ['bad', 'bu-state']) b.classList.toggle(c, state === 'failed'); b.dataset.s = 'bad'; } }
+  function drawState() { const b = $('#stat .r'); if (b) { b.textContent = state === 'failed' ? 'Not saved. Trying again…' : state; for (const c of ['bad', 'bu-state']) b.classList.toggle(c, state === 'failed'); if (state === 'failed') b.dataset.s = 'bad'; else delete b.dataset.s; } }
 
   async function drawPanel() {
     const e = $('#panel'); e.hidden = !(S && view === 'write' && show.panel); if (e.hidden) return;
@@ -317,7 +317,8 @@
     $('#view').innerHTML = `<div id="fr"><form><h1 class="bu-say">Find and replace</h1><div class="two"><div><label for="fr1">Find</label><input id="fr1" data-fr="find" class="bu-field" autocomplete="off" spellcheck="false" value="${esc(fr.find)}"></div><div><label for="fr2">Replace with</label><input id="fr2" data-fr="to" class="bu-field" autocomplete="off" spellcheck="false" value="${esc(fr.to)}"></div></div><div>${box('caps', 'Match capitals')}${box('whole', 'Whole words only')}${box('notes', 'Look in notes too')}</div><div class="bu-acts"><button class="bu-btn" type="submit"></button><span class="mute">A copy of the whole book is kept first, so you can always go back.</span></div></form><div id="hits" tabindex="0" role="group" aria-label="Matches"></div></div><div id="stat"></div>`;
     fr.skip.clear(); drawHits(); drawStat();
   }
-  function drawCount(list) { const n = ticked(list), b = $('#fr .bu-btn'); b.disabled = !n; b.textContent = n ? `${fr.to ? 'Replace' : 'Remove'} ${num(n)}` : 'Replace'; }
+  function drawCount(list) { const n = fr.n = ticked(list); $('#fr .bu-btn').textContent = n ? `${fr.to ? 'Replace' : 'Remove'} ${num(n)}` : 'Replace'; drawReady(); }
+  const drawReady = () => $('#fr .bu-btn')?.setAttribute('aria-disabled', !!fr.busy || !fr.n);
   function drawHits() {
     const list = matches(), all = list.reduce((n, p) => n + p.hits.length, 0); let left = MOST; drawCount(list);
     const row = (p, h, k) => `<label class="bu-check"><input type="checkbox" data-hit="${p.key}:${k}"${fr.skip.has(`${p.key}:${k}`) ? '' : ' checked'}><span>${esc(h.before)}<del>${esc(h.was)}</del>${fr.to ? ` <ins>${esc(turned(p, h.was))}</ins>` : ''}${esc(h.after)}</span></label>`;
@@ -326,10 +327,14 @@
       : `<p role="status"><b>${num(all)} ${all === 1 ? 'match' : 'matches'}.</b> ${all > MOST ? `The first ${MOST} are shown. The rest will change too.` : 'Untick any you want to leave alone.'}</p>${html}`;
   }
   async function doReplace() {
-    if (!ticked(matches())) return;
-    const b = $('#fr .bu-btn'), book = S; b.disabled = true;
-    if (!(await save())) { toast('Your last changes aren’t saved yet, so nothing was replaced. Try again in a moment.'); b.disabled = false; return; }
-    try { await host.invoke('backup', { id: S.id }); } catch (e) { b.disabled = false; throw e; }
+    if (fr.busy || !ticked(matches())) return;
+    fr.busy = true; drawReady(); // busy is kept here, not on the button: the page can be drawn again meanwhile
+    try { await replaceAll(); } finally { fr.busy = false; drawReady(); }
+  }
+  async function replaceAll() {
+    const book = S;
+    if (!(await save())) { toast('Your last changes aren’t saved yet, so nothing was replaced. Try again in a moment.'); return; }
+    await host.invoke('backup', { id: S.id });
     if (S !== book) return;
     const rx = RP.pattern(fr.find, fr), list = matches(), n = ticked(list), was = [];
     for (const p of list) {
@@ -340,11 +345,15 @@
     toast(`${fr.to ? 'Replaced' : 'Removed'} ${num(n)}`, 'Undo', () => {
       if (S !== book) { toast('That book has been closed. Open it and press Saved to go back to the copy from before.'); return; }
       tally(); const same = was.filter(([p, , now]) => p.get() === now); for (const [p, old] of same) p.set(old);
-      draw(); toast(same.length === was.length ? 'Put back as it was' : 'Put back, except where you had changed the text since');
+      draw(); if (view === 'replace') $('#fr .bu-btn').focus(); toast(same.length === was.length ? 'Put back as it was' : 'Put back, except where you had changed the text since');
     });
   }
 
   function drawShelf() {
+    // It is also drawn again under someone's hands, when there is news of a version: what they typed and where they are stays.
+    if ($('#nt')) draft = { ...draft, title: $('#nt').value, author: $('#na').value };
+    const at = $('#view').contains(document.activeElement) ? document.activeElement : null, caret = [at?.selectionStart, at?.selectionEnd, at?.selectionDirection], top = $('#first')?.scrollTop;
+    const same = at && (at.id ? `#${at.id}` : ['a', 'b', 'c'].filter(k => at.dataset[k]).map(k => `[data-${k}="${CSS.escape(at.dataset[k])}"]`)[0]);
     const any = shelf.books.length, book = (at, color, title, more = '') => `<button ${at} title="${esc(title)}">${cover(color)}<span><b>${esc(title)}</b>${more}</span></button>`;
     $('#view').innerHTML = `<div id="first"><div id="big">${cover(draft.color, `<span class="label"><input id="nt" aria-label="Title" maxlength="120" placeholder="Untitled novel" value="${esc(draft.title)}"><input id="na" aria-label="Written by" maxlength="120" placeholder="Your name" value="${esc(draft.author ?? shelf.settings.author)}"></span>`)}</div>
 <div id="start"><h1 class="bu-say">${any ? 'Start a new book.' : 'Put your name on it.'}</h1><p class="bu-quiet">Fill in the label, pick a cover and start writing. You can change all of it later.</p>
@@ -352,6 +361,8 @@
 <h2>${any ? 'Or carry on with' : 'Or look around first'}</h2><div class="shelf">${shelf.books.map(b => book(`data-b="${esc(b.id)}"`, b.color, b.title)).join('')}${shelf.books.some(b => b.title === SAMPLE) ? '' : book('data-a="sample"', '#233a80', SAMPLE, '<small>Sample novel</small>')}</div>
 <div class="bu-acts"><button class="bu-btn2" data-a="import">Bring in a Word or Markdown file</button>${shelf.latest ? `<button class="bu-btn2" data-a="update">Version ${esc(shelf.latest)} is out</button>` : ''}<button class="bu-btn3" data-a="settings">Settings</button></div>
 <p class="mute">No account, no AI, no internet needed. Each book is a folder of ordinary files in ${esc(shelf.settings.folder)}.</p></div></div>`;
+    if (top) $('#first').scrollTop = top;
+    const now = same && $('#view').querySelector(same); if (now) { now.focus({ preventScroll: true }); if (at.id) now.setSelectionRange(...caret); }
   }
 
   const styled = () => ['word', 'pdf'].includes(out.format);
@@ -425,7 +436,7 @@
       const next = S.notes[k] || S.notes[k - 1]; if (next) openNote(next.id); else turnTo('write');
       toast(`“${noteName(n)}” moved to the trash folder`, 'Undo', async () => {
         if (S !== book) { toast('That book has been closed. The note is in its trash folder.'); return; }
-        try { S.notes.splice(k, 0, (await host.invoke('untrashNote', { id: S.id, nid: n.id, kind: n.kind })).note); openNote(n.id); } catch (e) { fail(e); }
+        try { S.notes.splice(k, 0, (await host.invoke('untrashNote', { id: S.id, nid: n.id, kind: n.kind })).note); openNote(n.id); $('#ntitle').focus(); } catch (e) { fail(e); }
       });
     },
     async addChapter() {
@@ -446,7 +457,7 @@
         if (S !== book) { toast('That book has been closed. The scene is in its trash folder.'); return; }
         try {
           S.texts[s.id] = (await host.invoke('untrash', { id: S.id, sid: s.id })).text; S.counts[s.id] = count;
-          (S.book.chapters.includes(c) ? c : S.book.chapters[0]).scenes.splice(k, 0, s); go(s.id);
+          (S.book.chapters.includes(c) ? c : S.book.chapters[0]).scenes.splice(k, 0, s); go(s.id); editor.focus();
         } catch (e) { fail(e); }
       });
     },
@@ -570,18 +581,18 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
   async function compare(k) {
     tally(); const s = cur(), n = S.snaps[k], split = (t) => MD.parse(t).map(b => (b.type === 'break' ? '* * *' : MD.text(b))), a = split(n.text), z = split(S.texts[s.id]);
     const col = (x, y) => x.map(p => `<p class="${y.includes(p) ? '' : 'new'}">${esc(p)}</p>`).join('');
-    const r = await ask({ title: n.name, wide: true, body: `<p>Highlighted paragraphs differ between the two.</p><div class="cmp"><div tabindex="0"><h3>Snapshot</h3>${col(a, z)}</div><div tabindex="0"><h3>Now</h3>${col(z, a)}</div></div>`, actions: [['', 'Keep what I have'], ['back', 'Go back to this snapshot']] });
+    const r = await ask({ title: n.name, wide: true, body: `<p class="mute">Highlighted paragraphs differ between the two.</p><div class="cmp"><div tabindex="0"><h3>Snapshot</h3>${col(a, z)}</div><div tabindex="0"><h3>Now</h3>${col(z, a)}</div></div>`, actions: [['', 'Keep what I have'], ['back', 'Go back to this snapshot']] });
     if (r.action !== 'back') return;
     if (S.counts[s.id]) await host.invoke('snapshot', { id: S.id, sid: s.id, md: S.texts[s.id], name: 'Before going back' });
     setText(s.id, n.text); changed(s.id); drawPanel(); toast('Snapshot restored. Your newer version is kept as a snapshot too.');
   }
   async function doExport(form) {
-    const b = form.querySelector('.bu-btn'); b.disabled = true;
+    const b = form.querySelector('.bu-btn'); if (b.ariaDisabled === 'true') return; b.ariaDisabled = 'true';
     try {
       if (!(await save())) { toast('Your last changes aren’t saved yet. Try again in a moment.'); return; }
       const r = await host.invoke('export', { id: S.id, ...out });
       if (!r.cancelled) toast(`Exported ${r.file}`, 'Show it', () => host.invoke('showExport'));
-    } finally { b.disabled = false; }
+    } finally { b.ariaDisabled = 'false'; }
   }
 
   // ---- events ----
@@ -591,6 +602,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
   });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.closest('dialog')) return;
+    if (b.form && e.detail > 1) { e.preventDefault(); return; } // Replace and Export: a double click is one press
     const d = b.dataset;
     if (d.a) run(A[d.a]);
     else if (d.list) { show.list = d.list; drawTree(); } else if (d.n) openNote(d.n);
@@ -605,7 +617,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
     } else if (d.chapter) run(chapterDialog, d.chapter);
     else if (d.tab) { show.tab = d.tab; drawPanel(); } else if (d.compare) run(compare, +d.compare);
     else if (d.b) run(openBook, d.b);
-    else if (d.c) { draft = { title: $('#nt').value, author: $('#na').value, color: d.c }; drawShelf(); $(`[data-c="${d.c}"]`).focus(); }
+    else if (d.c) { draft.color = d.c; drawShelf(); }
   });
   let looking;
   document.addEventListener('input', (e) => {
@@ -621,6 +633,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
   document.addEventListener('submit', (e) => { if (e.target.closest('dialog')) return; e.preventDefault(); if (e.target.closest('#export')) run(doExport, e.target); else if (e.target.closest('#fr')) { clearTimeout(looking); run(doReplace); } });
   document.addEventListener('keydown', (e) => {
     if ($('dialog[open]')) return;
+    if (e.repeat && e.key === 'Enter' && e.target.matches('form button')) { e.preventDefault(); return; } // and so is a key held down
     if (e.key === 'Enter' && ['nt', 'na'].includes(e.target.id)) { run(A.create); return; }
     if (!S || !inBook()) return;
     if (e.key === 'Escape' && focus) { A.focus(); return; }

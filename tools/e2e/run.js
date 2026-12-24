@@ -115,6 +115,29 @@ const checks = {
     await a.click('[data-a=settings]'); await a.until("document.querySelector('#s2')"); assert.equal(await a.js("!!document.querySelector('#s0,[name=colour],[name=calm],[name=updates],[data-v=check]')"), false); await shot(a, 'inside-settings'); await press(a, 'Save settings'); assert.equal(await html('dataset.buSkin'), 'classic');
   },
 
+  async 'a pressed button keeps the focus, works once, and works again after a failure'(open) {
+    const a = await open(); await sample(a); const on = () => a.js("document.activeElement.textContent||document.activeElement.id"), off = (sel) => a.js(`document.querySelector('${sel}').getAttribute('aria-disabled')==='true'`), count = () => scenes(a).join('').match(/\bGran\b/g).length, one = count();
+    await a.click('[data-a=replace]'); await a.js("(()=>{for(const[i,v]of[['fr1','Gran'],['fr2','Gran Gran']]){const e=document.querySelector('#'+i);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}})()"); await wait(250);
+    // the copy that is kept first can't be made: nothing changes, and the button is ready again
+    await saved(a); const keep = path.join(book(a), 'backups'); fs.renameSync(keep, `${keep}-away`); fs.writeFileSync(keep, ''); await a.click('#fr .bu-btn'); await a.until("document.querySelector('#toast')"); assert.equal(count(), one); assert.equal(await off('#fr .bu-btn'), false); assert.match(await on(), /^Replace/); fs.rmSync(keep); fs.renameSync(`${keep}-away`, keep);
+    await a.js("(b=>{b.click();b.click();document.querySelector('#fr1').dispatchEvent(new Event('input',{bubbles:true}));setTimeout(()=>b.click(),0)})(document.querySelector('#fr .bu-btn'))"); await a.until("document.querySelector('#toast button')"); await wait(300); await saved(a); assert.equal(count(), one * 2, 'replaced once'); assert.match(await on(), /^Replace/);
+    await a.click('#toast button', 'Undo'); await a.until("document.querySelector('#toast')?.textContent.includes('Put back')"); assert.match(await on(), /^Replace/, 'after Undo'); await saved(a); assert.equal(count(), one);
+    for (const n of [1, 2]) await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: n, ...await a.js("(r=>({x:r.x+9,y:r.y+9}))(document.querySelector('#fr .bu-btn').getBoundingClientRect())") }).then(() => a.js("(r=>({x:r.x+9,y:r.y+9}))(document.querySelector('#fr .bu-btn').getBoundingClientRect())")).then(p => a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: n, ...p })).then(() => wait(n === 1 ? 300 : 500));
+    await saved(a); assert.equal(count(), one * 2, 'a double click replaces once');
+    await a.click('[data-a=export]'); picks(a, { save: path.join(a.dir, 'nowhere', 'x.md') }); await a.click('[value=md]'); await a.js("document.querySelector('#toast')?.remove()"); await a.click('#export .bu-btn'); await a.until("document.querySelector('#toast')"); assert.equal(await off('#export .bu-btn'), false); assert.equal(await on(), 'Export');
+    picks(a, { save: path.join(a.dir, 'x.md') }); await a.js("document.querySelector('#toast').remove()"); await a.click('#export .bu-btn'); await a.until("document.querySelector('#toast button')"); assert.equal(await on(), 'Export');
+    await a.click('#toast button', 'Show it'); assert.equal(await on(), 'Export', 'after the message');
+  },
+
+  async 'a new writer who is typing a title is not disturbed by news of a version'(open) {
+    const dir = temp(); fs.mkdirSync(path.join(dir, 'settings')); fs.writeFileSync(path.join(dir, 'settings', 'settings.json'), '{"updates":true,"size":23,"font":"Georgia"}'); fs.writeFileSync(path.join(dir, 'picks.json'), JSON.stringify({ release: { version: '99.0.0', files: {} } }));
+    const a = await open({ dir }); await a.until("document.querySelector('#nt')"); await a.click('#na'); await a.type('Ada Vole'); await a.click('#nt'); await a.type('The Long Burrow'); await a.key('Home'); for (let k = 0; k < 4; k++) await a.key('ArrowRight');
+    await a.until("document.querySelector('[data-a=update]')", 12000); await a.type('Very ');
+    assert.deepEqual(await a.js("[document.querySelector('#nt').value,document.querySelector('#na').value,document.activeElement.id]"), ['The Very Long Burrow', 'Ada Vole', 'nt']);
+    await a.click('[data-c]', ''); assert.deepEqual(await a.js("[document.querySelector('#nt').value,!!document.activeElement.dataset.c]"), ['The Very Long Burrow', true]);
+    await a.click('[data-a=create]'); await a.until("document.querySelector('#ed')"); assert.match(await a.js("(s=>s.fontSize+' '+s.fontFamily)(getComputedStyle(document.querySelector('#ed p')))"), /^23px "?Georgia/, 'the size and font someone chose');
+  },
+
   async 'corkboard, outline and focus mode'(open) {
     const a = await open(); await sample(a); await a.size(1360, 860);
     const cards = (c) => a.js(`[...document.querySelectorAll('.cards')][${c}].querySelectorAll('.ic input').length`), names = () => a.js("[...document.querySelectorAll('.ic input')].map(e=>e.value)");
@@ -187,7 +210,7 @@ const checks = {
     await a.click('#toast button', 'Undo'); await a.until("document.querySelectorAll('#hits input').length===" + n); await saved(a); assert.ok(!scenes(a).join('').includes('Nana')); assert.ok(!JSON.stringify(list(a)).includes('Nana'));
     // undo leaves later writing alone
     await a.click('#fr .bu-btn'); await a.until("document.querySelector('#toast button')"); await a.click('[data-v=write]'); await a.click('#ed'); await a.key('End', CTRL); await a.type(' Later.'); await a.click('#toast button', 'Undo'); await a.until("document.querySelector('#toast').textContent.includes('except')"); assert.match(await text(a), /Nana’s spoon\. Later\.$/); await saved(a); assert.ok(JSON.stringify(list(a)).includes('What Gran won’t say'));
-    await a.click('[data-a=replace]'); await a.js("(()=>{const e=document.querySelector('#fr1');e.value='zzz';e.dispatchEvent(new Event('input',{bubbles:true}))})()"); await wait(200); assert.match(await said(), /isn’t in this book/); assert.equal(await a.js("document.querySelector('#fr .bu-btn').disabled"), true);
+    await a.click('[data-a=replace]'); await a.js("(()=>{const e=document.querySelector('#fr1');e.value='zzz';e.dispatchEvent(new Event('input',{bubbles:true}))})()"); await wait(200); assert.match(await said(), /isn’t in this book/); assert.equal(await a.js("document.querySelector('#fr .bu-btn').getAttribute('aria-disabled')"), 'true'); await a.click('#fr .bu-btn'); assert.equal(await a.js("document.querySelector('#toast')?.textContent.includes('Replaced')||false"), false);
     await a.size(700, 800); await shot(a, 'replace-narrow');
   },
 
@@ -209,7 +232,7 @@ const checks = {
       const file = path.join(out, `${look}.${ext}`); picks(a, { save: file });
       if (!(await a.js("!!document.querySelector('#export')"))) await a.click('[data-a=export]');
       await a.click(`[value=${k}]`); assert.equal(await a.js("document.querySelector('#looks').hidden"), k === 'md' || k === 'epub'); if (k === 'epub') await shot(a, 'export-ebook'); if (k === 'word' || k === 'pdf') await a.js(`(()=>{const e=document.querySelector('#look');e.value='${look}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-      await a.click('#export .bu-btn'); for (let n = 0; n < 200 && !fs.existsSync(file); n++) await wait(50); await a.until("!document.querySelector('#export .bu-btn').disabled", 15000);
+      await a.click('#export .bu-btn'); for (let n = 0; n < 200 && !fs.existsSync(file); n++) await wait(50); await a.until("!document.querySelector('#export .bu-btn[aria-disabled=true]')", 15000);
     }
     assert.equal(fs.readFileSync(path.join(out, 'ms.pdf')).subarray(0, 5).toString(), '%PDF-'); assert.match(read(path.join(out, 'ms.md')), /^# Low Water\n\n## The steeple/);
     if (shots) for (const f of fs.readdirSync(out)) fs.copyFileSync(path.join(out, f), path.join(shots, f));

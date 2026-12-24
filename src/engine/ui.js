@@ -32,11 +32,12 @@
 
   let timer;
   function toast(text, label, act) {
-    document.querySelector('#toast')?.remove(); clearTimeout(timer);
-    const t = document.createElement('div'); t.id = 'toast'; t.className = 'bu-msg'; t.setAttribute('role', 'status'); t.append(text);
-    if (label) { const b = document.createElement('button'); b.className = 'bu-btn2'; b.textContent = label; b.onclick = () => { t.remove(); act(); }; t.append(b); }
+    document.querySelector('#toast')?.gone(); clearTimeout(timer);
+    const t = document.createElement('div'); let from; // where the focus was before it went to the button: it goes back there
+    t.gone = () => { const had = t.contains(document.activeElement); t.remove(); if (had) from?.focus({ preventScroll: true }); }; t.id = 'toast'; t.className = 'bu-msg'; t.setAttribute('role', 'status'); t.append(text);
+    if (label) { const b = document.createElement('button'); b.className = 'bu-btn2'; b.textContent = label; b.onfocus = (e) => { from = e.relatedTarget; }; b.onclick = () => { t.gone(); act(); }; t.append(b); }
     document.body.append(t); t.offsetWidth; t.dataset.open = ''; // so it rises instead of just being there
-    timer = setTimeout(() => t.remove(), label ? 9000 : 4000);
+    timer = setTimeout(() => t.gone(), label ? 9000 : 4000);
   }
 
   // The look: its name, the thread's colour, movement, and light or dark for the two looks that have both. Kept for the next start, so the right colours show at once.
@@ -44,7 +45,7 @@
     const html = document.documentElement;
     if (o.skin) localStorage.setItem('skin', BurrowUI.setSkin(o.skin));
     html.dataset.theme = o.theme === 'light' || o.theme === 'dark' ? o.theme : '';
-    BurrowUI.start({ ...o, pull: '.bu-btn,.bu-btn2,.bu-btn3,.bu-tab:not(#tree *)' }); // it leaves alone what it doesn't know
+    BurrowUI.start({ ...o, pull: '.bu-btn:not([aria-disabled=true]),.bu-btn2,.bu-btn3,.bu-tab:not(#tree *)' }); // it leaves alone what it doesn't know
   }
   BurrowUI.setSkin(localStorage.getItem('skin') || 'burrow');
   // While someone writes, everything holds still, even with the pointer resting on a button. Moving the pointer brings it back.

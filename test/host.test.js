@@ -145,8 +145,8 @@ test('notes are made, saved, deleted and brought back by request', async () => {
 });
 test('the look is kept, and nonsense is ignored', async () => {
   const { host } = setup();
-  const s = await host.invoke('settings', { skin: 'midnight', wave: false, colour: '#ff4fd8' });
-  assert.deepEqual([s.skin, s.wave, s.magnetic, s.colour], ['midnight', false, true, '#ff4fd8']);
-  const t = await host.invoke('settings', { skin: 'x"><b', wave: 'yes', magnetic: 1, colour: 'red;}' });
-  assert.deepEqual([t.skin, t.wave, t.magnetic, t.colour], ['midnight', false, true, '#ff4fd8']);
+  const s = await host.invoke('settings', { skin: 'midnight', calm: true, colour: '#ff4fd8' });
+  assert.deepEqual([s.skin, s.calm, s.magnetic, s.colour], ['midnight', true, true, '#ff4fd8']);
+  const t = await host.invoke('settings', { skin: 'x"><b', calm: 'yes', magnetic: 1, colour: 'red;}' });
+  assert.deepEqual([t.skin, t.calm, t.magnetic, t.colour], ['midnight', true, true, '#ff4fd8']);
 });

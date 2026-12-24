@@ -5,24 +5,24 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
   // ask({ title, body, actions: [[value, label], ...], ready }) -> { action, ...fields by name }, or { action: null } if dismissed.
-  // The first action is the main one; Enter in a text box presses it. One dialog at a time; the rest wait their turn.
+  // The first action is the main one and an empty value is words only; Enter in a text box presses it. One dialog at a time; the rest wait their turn.
   let queue = Promise.resolve();
   function ask(o) {
     const next = queue.then(() => new Promise((done) => {
       const d = document.createElement('dialog');
       d.setAttribute('aria-labelledby', 'dlg-title'); d.className = `bu-pop${o.wide ? ' wide' : ''}`;
-      d.innerHTML = `<form method="dialog"><h2 id="dlg-title">${esc(o.title)}</h2>${o.body || ''}<div class="row">${o.actions.map(([v, t], k) => `<button class="${k ? 'bu-btn2' : 'bu-btn'}" value="${esc(v)}">${esc(t)}</button>`).join('')}</div></form>`;
+      d.innerHTML = `<form method="dialog"><h2 id="dlg-title" class="bu-title">${esc(o.title)}</h2>${o.body || ''}<div class="bu-acts">${o.actions.map(([v, t], k) => `<button class="${!k ? 'bu-btn' : v ? 'bu-btn2' : 'bu-btn3'}" value="${esc(v)}">${esc(t)}</button>`).join('')}</div></form>`;
       document.body.append(d);
       let action = null;
       d.querySelector('form').addEventListener('submit', (e) => { action = e.submitter?.value ?? o.actions[0][0]; });
-      d.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { action = b.dataset.v; d.close(); } }); // buttons inside the body
+      d.addEventListener('click', (e) => { const b = e.target.closest('[data-v],.bu-head'); if (b?.matches('.bu-head')) BurrowUI.fold(b); else if (b) { action = b.dataset.v; d.close(); } }); // buttons inside the body
       d.addEventListener('close', () => {
         const fields = {};
-        for (const el of d.querySelectorAll('[name]')) fields[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+        for (const el of d.querySelectorAll('[name]:not([type=radio]:not(:checked))')) fields[el.name] = el.type === 'checkbox' ? el.checked : el.value;
         d.remove(); done({ ...fields, action: action === '' ? null : action });
       });
       d.showModal();
-      const first = d.querySelector('[autofocus],input,select,textarea') || d.querySelector('.bu-btn');
+      const first = d.querySelector('input:not([type=radio]:not(:checked)),select,textarea') || d.querySelector('.bu-btn');
       first.focus(); if (first.select) first.select();
       o.ready?.(d);
     }));
@@ -35,19 +35,18 @@
     document.querySelector('#toast')?.remove(); clearTimeout(timer);
     const t = document.createElement('div'); t.id = 'toast'; t.className = 'bu-msg'; t.setAttribute('role', 'status'); t.append(text);
     if (label) { const b = document.createElement('button'); b.className = 'bu-btn2'; b.textContent = label; b.onclick = () => { t.remove(); act(); }; t.append(b); }
-    document.body.append(t);
+    document.body.append(t); t.offsetWidth; t.dataset.open = ''; // so it rises instead of just being there
     timer = setTimeout(() => t.remove(), label ? 9000 : 4000);
   }
 
-  // The look: skin, movement, and light or dark for the two skins that have both. Kept for the next start, so the right colours show at once.
+  // The look: its name, the thread's colour, movement, and light or dark for the two looks that have both. Kept for the next start, so the right colours show at once.
   function look(o) {
     const html = document.documentElement;
     if (o.skin) localStorage.setItem('skin', BurrowUI.setSkin(o.skin));
     html.dataset.theme = o.theme === 'light' || o.theme === 'dark' ? o.theme : '';
-    html.classList.toggle('ink', o.colour === '#000000');
-    BurrowUI.start({ wave: o.wave, ripple: o.ripple !== false, magnetic: o.magnetic, colour: o.colour, pull: '.bu-btn,.bu-btn2,.bu-tab:not(#tree *)' });
+    BurrowUI.start({ ...o, pull: '.bu-btn,.bu-btn2,.bu-btn3,.bu-tab:not(#tree *)' }); // it leaves alone what it doesn't know
   }
-  BurrowUI.setSkin(localStorage.getItem('skin') || 'glass');
+  BurrowUI.setSkin(localStorage.getItem('skin') || 'burrow');
   // While someone writes, everything holds still, even with the pointer resting on a button. Moving the pointer brings it back.
   document.addEventListener('keydown', (e) => {
     const html = document.documentElement; if ('buStill' in html.dataset || !e.target.closest?.('[data-bu-still]')) return;

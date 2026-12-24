@@ -1,51 +1,40 @@
 /* What sits under and around the Burrow UI parts (vendor/burrow-ui, loaded after this): fonts, plain elements, dialogs, messages. */
 @layer base,burrow; /* plain elements first, so the parts can restyle them */
-@font-face{font-family:"Atkinson Hyperlegible";font-style:normal;font-weight:400;src:url(fonts/atkinson-hyperlegible-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+/* Burrow UI brings the everyday letters. These are for the writing page: letters such as ő and ž, and Atkinson's italics */
 @font-face{font-family:"Atkinson Hyperlegible";font-style:italic;font-weight:400;src:url(fonts/atkinson-hyperlegible-latin-400-italic.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Atkinson Hyperlegible";font-style:normal;font-weight:400;src:url(fonts/atkinson-hyperlegible-latin-ext-400-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:"Atkinson Hyperlegible";font-style:normal;font-weight:700;src:url(fonts/atkinson-hyperlegible-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Atkinson Hyperlegible";font-style:italic;font-weight:700;src:url(fonts/atkinson-hyperlegible-latin-700-italic.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Atkinson Hyperlegible";font-style:normal;font-weight:700;src:url(fonts/atkinson-hyperlegible-latin-ext-700-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:Literata;font-style:normal;font-weight:200 900;src:url(fonts/literata-latin-wght-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:Literata;font-style:normal;font-weight:200 900;src:url(fonts/literata-latin-ext-wght-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:Literata;font-style:italic;font-weight:200 900;src:url(fonts/literata-latin-wght-italic.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:Literata;font-style:italic;font-weight:200 900;src:url(fonts/literata-latin-ext-wght-italic.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-:root{--bu-font:"Atkinson Hyperlegible",Verdana,sans-serif;--ui:var(--bu-font);--book:Literata,Georgia,serif;
-/* what Burrow UI has no name for: highlighter, corkboard and index cards */
---mark:var(--bu-accent);--markink:light-dark(#ffffff,#17110c);
---cork:color-mix(in srgb,var(--bu-accent) 16%,var(--bu-well));--corkink:var(--bu-ink);--rule:color-mix(in srgb,var(--bu-accent) 26%,transparent);--margin:color-mix(in srgb,var(--bu-accent) 65%,transparent)}
-:root[data-bu-skin=notebook]{--mark:#ffd257;--markink:#22252d;--cork:light-dark(#c79a67,#4b392a);--corkink:light-dark(#2d1d0e,#f3e6d6);--rule:light-dark(#b9d3ee,#3f5068);--margin:light-dark(#ee8f93,#a85d63)}
-/* the two skins that come in light and dark */
+:root{--book:var(--bu-read);
+/* what Burrow UI has no name for: the highlighter */
+--mark:var(--bu-accent);--markink:light-dark(#ffffff,#17110c)}
+:root[data-bu-skin=notebook]{--mark:#ffd257;--markink:#22252d}
+/* the two looks that come in light and dark */
 :root:is([data-bu-skin=notebook],[data-bu-skin=paper])[data-theme=light]{color-scheme:light}:root:is([data-bu-skin=notebook],[data-bu-skin=paper])[data-theme=dark]{color-scheme:dark}
 @layer base{
 *{box-sizing:border-box;min-width:0}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;background:none;border:0;padding:8px 12px;min-height:40px;border-radius:6px;text-align:start}
+button{cursor:pointer;background:none;border:0;padding:0;text-align:start}
 option,optgroup{background:var(--bu-float);color:var(--bu-ink)}
-input[type=radio],input[type=checkbox]{width:19px;height:19px;accent-color:var(--bu-accent);flex:none;margin:2px 0}
-:focus-visible{outline:3px solid var(--bu-accent);outline-offset:1px}
-h1,h2,h3,p{margin:0}
+h1,h2,h3,p,dl,dd,fieldset{margin:0}fieldset{border:0;padding:0}legend{padding:0}
 }
 [hidden]{display:none!important}
 html,body,#app{height:100%}
-body{font-size:16px;line-height:1.45;display:flex;flex-direction:column;overflow:hidden}
-:is(.bu-btn,.bu-btn2,.bu-tab,.bu-field){font-size:16px;min-height:40px}
-.bu-btn{min-height:44px}.bu-btn:hover{filter:brightness(1.12)}
-.bu-tab:hover{color:var(--bu-ink)}
+body{display:flex;flex-direction:column;overflow:hidden}
 .mute{color:var(--bu-muted)}
-.gone{position:absolute}
-html.ink #bu-ring :is(.r0,.r1){opacity:.8}html.ink #bu-ring .r2{stroke-width:3} /* a black wave: dark line, white tip */
+/* words that go somewhere */
+.lk{text-decoration:underline;text-decoration-color:var(--bu-accent);text-decoration-thickness:2px;text-underline-offset:4px}
+/* a small heading, and the words over a field */
+:is(.lb,legend,label[for]){display:block;color:var(--bu-muted);font:400 13px/1.45 var(--bu-font);margin:14px 0 4px}
+fieldset{margin-top:14px}legend{margin-top:0}
+.bu-row>.bu-acts{grid-column:3!important;margin:0 0 0 12px!important} /* these rows are short: the button fits beside the words, in the narrow panel too */
 
 /* dialogs */
-dialog.bu-pop{padding:24px;width:min(92vw,620px);max-width:none;max-height:86vh;overflow:auto}
-dialog h2{font:700 24px/1.15 var(--book);margin-bottom:10px}
-dialog .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-dialog label{display:block;font-weight:700;margin:12px 0 4px}
-dialog.wide{width:min(94vw,900px)}
-dialog p+p{margin-top:8px}
-dialog :is(input:not([type=checkbox]),textarea,select),.field{width:100%;border:1px solid var(--bu-line);background:var(--bu-well);color:inherit;border-radius:var(--bu-r-field);padding:9px 10px;min-height:42px}
-dialog .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 16px}
-dialog .check{display:flex;gap:10px;align-items:center;font-weight:400;padding:4px 0}
-#toast{position:fixed;bottom:62px;left:50%;translate:-50% 0;display:flex;align-items:center;gap:12px;z-index:9;width:max-content;max-width:90%}
-#toast button{margin-block:-6px}
+dialog.wide{width:min(780px,calc(100vw - 40px))}
+dialog .bu-field{width:100%}dialog .bu-opt{margin-top:12px}dialog .bu-opt .bu-field{width:auto}dialog .bu-opt [type=number]{width:76px}
+dialog .bu-fold{margin-top:4px}dialog .bu-opt+.lb,#looking+.lb{margin-top:24px}dialog .bu-body .bu-acts{margin-top:10px}
+.scroll{max-height:40vh;overflow:auto;margin-top:12px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 16px}.keys dt{color:var(--bu-muted)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

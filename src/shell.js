@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const core = require('burrow-core');
-const { createHost, shared, DEFAULTS } = require('./host');
+const { createHost, shared, DEFAULTS, FRESH } = require('./host');
 const { createSpell } = require('./host/spell');
 const { createPdf } = require('./pdf');
 const { version } = require('../package.json');
@@ -20,7 +20,7 @@ const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIso
 function createShell({ contents, window, dir, stateDir = dir, errlog, documents, embedded = false, resume, quit, onSettings = () => {} }) {
   const fresh = !fs.existsSync(path.join(dir, 'settings.json'));
   const own = core.createConfig({ dir, defaults: DEFAULTS, cipher: core.electronCipher(safeStorage) }); own.init();
-  if (fresh) own.save({ skin: 'glass' });
+  if (fresh) own.save(FRESH);
   const config = shared(own), store = core.createStore({ dir: stateDir }); store.init();
   const log = errlog || core.createErrlog({ store, config });
   const logErr = (label, err) => { try { log.record(label, err); } catch { /* never throw from logging */ } };

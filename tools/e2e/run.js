@@ -68,7 +68,7 @@ const checks = {
     // goals
     await a.click('[data-a=goals]'); await a.js("(()=>{const d=new Date(Date.now()+9*864e5).toISOString().slice(0,10),e=document.querySelector('#g3');e.value=d;e.dispatchEvent(new Event('input',{bubbles:true}))})()"); assert.match(await a.js("document.querySelector('#pace').textContent"), /write about \d+ words a day/); await shot(a, 'goals'); await press(a, 'Save goals');
     // snapshot, change, compare, go back
-    await a.key('s', CTRL | SHIFT); await press(a, 'Take snapshot'); await a.until("document.querySelector('[data-compare]')"); await a.click('#ed'); await a.key('End', CTRL); await a.type(' CHANGED'); await a.click('[data-compare]'); await shot(a, 'compare'); await press(a, 'Go back to this snapshot');
+    await a.key('s', CTRL | SHIFT); await press(a, 'Take snapshot'); await a.until("document.querySelector('[data-compare]')"); await a.click('#ed'); await a.key('End', CTRL); await a.type(' CHANGED'); await a.click('[data-compare]'); await shot(a, 'compare'); const cols = () => a.js("getComputedStyle(document.querySelector('.cmp')).gridTemplateColumns.split(' ').length"); assert.equal(await cols(), 2); await a.size(420, 480); assert.equal(await cols(), 1); await shot(a, 'compare-narrow'); await a.size(1360, 860); await press(a, 'Go back to this snapshot');
     await a.until("!document.querySelector('#ed').innerText.includes('CHANGED')"); await a.until("document.querySelectorAll('[data-compare]').length===2");
     // settings: font, dark and light
     await a.click('[data-a=settings]'); await a.until("document.querySelector('#s2')"); await a.js("(e=>{if(e)e.value='light'})(document.querySelector('#s1'));document.querySelector('#s2').value='Courier New'"); await shot(a, 'settings'); await press(a, 'Save settings'); await wait(200);
@@ -127,6 +127,17 @@ const checks = {
     await a.click('[data-a=export]'); picks(a, { save: path.join(a.dir, 'nowhere', 'x.md') }); await a.click('[value=md]'); await a.js("document.querySelector('#toast')?.remove()"); await a.click('#export .bu-btn'); await a.until("document.querySelector('#toast')"); assert.equal(await off('#export .bu-btn'), false); assert.equal(await on(), 'Export');
     picks(a, { save: path.join(a.dir, 'x.md') }); await a.js("document.querySelector('#toast').remove()"); await a.click('#export .bu-btn'); await a.until("document.querySelector('#toast button')"); assert.equal(await on(), 'Export');
     await a.click('#toast button', 'Show it'); assert.equal(await on(), 'Export', 'after the message');
+  },
+
+  async 'find and replace: Enter replaces from the button only, and once however long it is held'(open) {
+    const a = await open(); await sample(a); await a.size(1360, 860); await a.click('[data-a=replace]'); await a.js("(()=>{for(const[i,v]of[['fr1','Gran'],['fr2','Gran Gran']]){const e=document.querySelector('#'+i);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}})()"); await wait(250);
+    const count = () => scenes(a).join('').match(/\bGran\b/g).length, one = count(), got = {};
+    const enter = async (held) => { const p = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }; for (let k = 0; k <= held; k++) { await a.send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', autoRepeat: k > 0, ...p }); if (held) await wait(60); } await a.send('Input.dispatchKeyEvent', { type: 'keyUp', ...p }); await wait(700); await saved(a); };
+    for (const at of ['[data-fr=caps]', '[data-fr=whole]', '[data-fr=notes]', '#fr1', '#fr2', '.bu-btn']) for (const held of [0, 12]) {
+      const was = count(); await a.js(`document.querySelector('#fr ${at}').focus()`); await enter(held); got[`${at} ${held ? 'held' : 'once'}`] = Math.log2(count() / was);
+      if (count() !== one) { await a.click('#toast button', 'Undo'); await wait(200); await saved(a); assert.equal(count(), one, `one Undo takes all of it back: ${at}`); }
+    }
+    assert.deepEqual(got, { '[data-fr=caps] once': 0, '[data-fr=caps] held': 0, '[data-fr=whole] once': 0, '[data-fr=whole] held': 0, '[data-fr=notes] once': 0, '[data-fr=notes] held': 0, '#fr1 once': 0, '#fr1 held': 0, '#fr2 once': 0, '#fr2 held': 0, '.bu-btn once': 1, '.bu-btn held': 1 }); return `replacements: ${JSON.stringify(got)}`;
   },
 
   async 'a new writer who is typing a title is not disturbed by news of a version'(open) {

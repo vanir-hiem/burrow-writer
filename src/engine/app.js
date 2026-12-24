@@ -314,7 +314,7 @@
   const turned = (p, was) => RP.fit(was, p.plain ? fr.to : fr.to.replace(/'/g, '’'), fr);
   function drawReplace() {
     const box = (k, t) => `<label class="bu-check"><input type="checkbox" data-fr="${k}"${fr[k] ? ' checked' : ''}><span>${t}</span></label>`;
-    $('#view').innerHTML = `<div id="fr"><form><h1 class="bu-say">Find and replace</h1><div class="two"><div><label for="fr1">Find</label><input id="fr1" data-fr="find" class="bu-field" autocomplete="off" spellcheck="false" value="${esc(fr.find)}"></div><div><label for="fr2">Replace with</label><input id="fr2" data-fr="to" class="bu-field" autocomplete="off" spellcheck="false" value="${esc(fr.to)}"></div></div><div>${box('caps', 'Match capitals')}${box('whole', 'Whole words only')}${box('notes', 'Look in notes too')}</div><div class="bu-acts"><button class="bu-btn" type="submit"></button><span class="mute">A copy of the whole book is kept first, so you can always go back.</span></div></form><div id="hits" tabindex="0" role="group" aria-label="Matches"></div></div><div id="stat"></div>`;
+    $('#view').innerHTML = `<div id="fr"><form><h1 class="bu-say">Find and replace</h1><div class="two"><div><label for="fr1">Find</label><input id="fr1" data-fr="find" class="bu-field" autocomplete="off" spellcheck="false" value="${esc(fr.find)}"></div><div><label for="fr2">Replace with</label><input id="fr2" data-fr="to" class="bu-field" autocomplete="off" spellcheck="false" value="${esc(fr.to)}"></div></div><div>${box('caps', 'Match capitals')}${box('whole', 'Whole words only')}${box('notes', 'Look in notes too')}</div><div class="bu-acts"><button class="bu-btn" type="button" data-a="replaceAll"></button><span class="mute">A copy of the whole book is kept first, so you can always go back.</span></div></form><div id="hits" tabindex="0" role="group" aria-label="Matches"></div></div><div id="stat"></div>`;
     fr.skip.clear(); drawHits(); drawStat();
   }
   function drawCount(list) { const n = fr.n = ticked(list); $('#fr .bu-btn').textContent = n ? `${fr.to ? 'Replace' : 'Remove'} ${num(n)}` : 'Replace'; drawReady(); }
@@ -422,6 +422,8 @@
     binder() { show.binder = !show.binder; if (show.binder && innerWidth <= 760 && show.panel) A.panel(); $('#binder').hidden = !show.binder; drawTop(); },
     panel() { if (S.beside) { S.beside = null; show.panel = false; drawBeside(); } show.panel = !show.panel; if (show.panel && innerWidth <= 760 && show.binder) A.binder(); $('#tools [data-a=panel]')?.setAttribute('aria-pressed', show.panel); drawPanel(); },
     addScene: () => newScene(),
+    // Its button is not the form's own, so that Enter elsewhere in the form can't press it.
+    replaceAll() { clearTimeout(looking); return doReplace(); },
     replace() { turnTo('replace'); $('#fr1').focus(); $('#fr1').select(); },
     split() {
       if (S.beside) { setSplit(null); editor.focus(); return; }
@@ -630,7 +632,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
     const t = e.target;
     if (t.id === 'nkind') { noteOf(S.note).kind = t.value; noteChanged(S.note); draw(); $('#nkind').focus(); } else if (t.id === 'bpick') { S.beside = S.lastBeside = t.value; drawBeside(); $('#bpick').focus(); } else if (t.id === 'stage') { cur().stage = +t.value; changed(); } else if (t.name === 'format') { out.format = t.value; $('#looks').hidden = !styled(); drawPreview(); } else if (t.id === 'look') { out.look = t.value; drawPreview(); } else if (t.name === 'ch') { out.skip = t.checked ? out.skip.filter(x => x !== t.value) : [...out.skip, t.value]; drawPreview(); }
   });
-  document.addEventListener('submit', (e) => { if (e.target.closest('dialog')) return; e.preventDefault(); if (e.target.closest('#export')) run(doExport, e.target); else if (e.target.closest('#fr')) { clearTimeout(looking); run(doReplace); } });
+  document.addEventListener('submit', (e) => { if (e.target.closest('dialog')) return; e.preventDefault(); if (e.target.closest('#export')) run(doExport, e.target); });
   document.addEventListener('keydown', (e) => {
     if ($('dialog[open]')) return;
     if (e.repeat && e.key === 'Enter' && e.target.matches('form button')) { e.preventDefault(); return; } // and so is a key held down

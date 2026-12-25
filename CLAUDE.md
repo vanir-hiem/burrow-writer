@@ -4,7 +4,7 @@ Novel-writing app (Electron 33, plain JS, no build step for `src/`). Part of the
 Public repo: never add personal details (names, addresses, emails, folder paths, hostnames).
 
 - Run: `npm install`, `npm start`. `BURROW_USER_DATA=<folder>` and `BURROW_DOCUMENTS=<folder>` use throwaway folders. Never test on real books.
-- Check: `npm test`, then `node tools/e2e/run.js [screenshot folder]`, which drives the real app (Windows, under a minute).
+- Check: `npm test`, then `node tools/e2e/run.js [screenshot folder]`, which drives the real app (Windows, about a minute). `SKIN=glass` runs it in that look; `INSIDE=1` as inside another app.
 - Installer: `tools/release/build-installer.sh`. The Release workflow builds it from a `v*` tag as a pre-release; install and try it, then make it the latest release.
 
 ## Layout
@@ -12,9 +12,9 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
 - `src/host/`: Node side, no Electron. `books.js` files on disk, `notes.js` the notes folder (called only by `books.js`), `docx.js` Word, `epub.js` ebooks, `zip.js` the container both use, `spell.js`, `index.js` everything the screens may ask for.
 - `src/engine/`: the screens. No Electron and no Node: they only use `window.host`, so Burrow Owner can host them (it pins a version tag; keep `createShell` compatible or tell Owner). Updating from inside is on only when `createShell` gets `quit`; Owner doesn't pass it.
   `markdown.js`, `manuscript.js` and `replace.js` run on both sides. `ui.js` and `ui.css` know nothing about books.
-- `src/engine/vendor/burrow-ui/`: the suite's shared look, copied unchanged from its version tag (see its README). Use its parts (`bu-btn`, `bu-btn2`, `bu-tab`, `bu-field`…) and values (`--bu-…`), never a fixed colour, except for things that are paper: the book cover and the export preview.
+- `src/engine/vendor/burrow-ui/`: the suite's shared look, copied unchanged from its version tag (see its README). Use its parts (`bu-btn`, `bu-btn2`, `bu-btn3`, `bu-tabs`, `bu-rows`, `bu-field`…) and values (`--bu-…`), never a fixed colour, except for things that are paper: the book cover and the export preview. Real objects (covers, index cards, sheets) carry `data-bu-object`. `npm test` fails on old shapes such as pills and boxes in boxes.
   Plain elements are styled in `@layer base`, below the parts. Anything someone writes on carries `data-bu-still`.
-- An app that hosts the screens sets their look with `tell('look', { skin, theme, wave, ripple, magnetic, colour })` once the page has loaded, and again when it changes.
+- An app that hosts the screens sets their look with `tell('look', { skin, theme, magnetic, colour, calm })` once the page has loaded, and again when it changes. Older hosts may still send `wave` and `ripple`: they are ignored.
 - `vendor/prosemirror.js` is generated: see `tools/prosemirror/README.md`.
 
 ## Rules

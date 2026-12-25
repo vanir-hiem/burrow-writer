@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-bu-skin="glass">
+<html lang="en" data-bu-skin="burrow">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
@@ -10,23 +10,33 @@
 <link rel="stylesheet" href="writer.css">
 </head>
 <body>
-<svg width="0" height="0" class="gone" aria-hidden="true"><filter id="marb" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".045 .06" numOctaves="3" seed="7"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 22 0 0 0 -11.6"/></filter></svg>
 <div id="app">
-  <header id="top" class="bu-bar" hidden></header>
+  <header id="top" class="bu-bar" hidden>
+    <button class="bu-btn3" data-a="books">Books</button>
+    <button class="bu-btn3" data-a="binder" data-book>Chapters</button>
+    <button class="bu-btn3" data-a="write">Back to writing</button>
+    <button class="name" data-a="aboutBook" title="Title, author and cover"></button>
+    <nav id="views" class="bu-tabs" aria-label="Views" data-bu-nav data-book><button class="bu-tab" data-v="write">Write</button><button class="bu-tab" data-v="board">Corkboard</button><button class="bu-tab" data-v="outline">Outline</button></nav>
+    <div class="bu-end"><button class="bu-btn3" data-a="settings">Settings</button><button data-a="export" data-book>Export</button></div>
+  </header>
   <div id="main">
     <aside id="binder" class="bu-bar" aria-label="Scenes and notes" hidden>
-      <div id="listing" class="bu-tabs" role="group" aria-label="What to list"><button class="bu-tab" data-list="scenes">Scenes</button><button class="bu-tab" data-list="notes">Notes</button></div>
+      <div id="listing" class="bu-tabs bu-in" role="group" aria-label="What to list" data-bu-nav><button class="bu-tab" data-list="scenes">Scenes</button><button class="bu-tab" data-list="notes">Notes</button></div>
       <input id="find" class="bu-field" type="search" placeholder="Find in the whole book" aria-label="Find in the whole book">
       <button class="lk" data-a="replace">Find and replace</button>
-      <div id="tree"></div>
-      <footer><button class="bu-tab" data-a="addScene">Add scene</button><button class="bu-tab" data-a="addChapter">Add chapter</button></footer>
+      <div id="tree" data-bu-nav="y"></div>
+      <footer><button class="bu-btn3" data-a="addScene">Add scene</button><button class="bu-btn3" data-a="addChapter">Add chapter</button></footer>
     </aside>
     <main id="view"></main>
     <div id="split" role="separator" aria-orientation="vertical" aria-label="Width of the split view" tabindex="0" hidden></div>
     <aside id="beside" data-bu-still aria-label="Split view" hidden></aside>
-    <aside id="panel" aria-label="Scene details" hidden></aside>
+    <aside id="panel" aria-label="Scene details" hidden>
+      <button class="pc bu-btn3" data-a="panel">Close details</button>
+      <div class="bu-tabs bu-in" role="tablist" data-bu-nav><button class="bu-tab" role="tab" data-tab="scene">This scene</button><button class="bu-tab" role="tab" data-tab="snaps">Snapshots</button></div>
+      <div id="detail"></div>
+    </aside>
   </div>
-  <button id="unfocus" class="bu-tab" data-a="focus" hidden>Leave focus mode (Esc)</button>
+  <button id="unfocus" class="bu-btn3" data-a="focus" hidden>Leave focus mode (Esc)</button>
 </div>
 <script src="vendor/burrow-ui/burrow-ui.js"></script>
 <script src="vendor/prosemirror.js"></script>

@@ -49,6 +49,12 @@ test('the thread can go back to the look’s own colour, and movement can be tur
   assert.deepEqual(look(await host.invoke('settings', { colour: '', calm: true })), ['glass', '', true, true]);
   assert.deepEqual(look(await host.invoke('settings', { colour: 'red', calm: 1 })), ['glass', '', true, true]);
 });
+test('what lies behind Glass is kept, and Aurora is the usual one', async () => {
+  const { host, again } = await start({ skin: 'glass' }), glass = (s) => [s.glassBack, s.glassClear];
+  assert.deepEqual(glass(host.settings()), ['aurora', false]);
+  await host.invoke('settings', { glassBack: 'tide', glassClear: true }); await host.invoke('settings', { glassBack: '<b>', glassClear: 1 });
+  assert.deepEqual(glass(again()), ['tide', true]);
+});
 test('every font file the screens and the printed book name is there', () => {
   const engine = path.join(SRC, 'engine'), css = fs.readFileSync(path.join(engine, 'ui.css'), 'utf8');
   const files = [...css.matchAll(/url\((fonts[^)]+)\)/g)].map(m => path.join(engine, m[1]));

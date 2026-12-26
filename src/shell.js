@@ -33,7 +33,7 @@ function createShell({ contents, window, dir, stateDir = dir, errlog, documents,
     return f;
   };
   const pick = {
-    open: () => file('Bring in a file', 'Word or Markdown', ['docx', 'doc', 'md', 'markdown', 'txt']),
+    open: () => file('Bring in a file', 'Word, Markdown, Fountain or Final Draft', ['docx', 'doc', 'md', 'markdown', 'txt', 'fountain', 'fdx']),
     note: () => file('Add a picture or PDF', 'Pictures and PDFs', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'pdf']),
     save: async ({ name, ext, label }) => (await dialog.showSaveDialog(window(), { title: 'Export', defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: label, extensions: [ext] }] })).filePath,
     folder: async (from) => (await dialog.showOpenDialog(window(), { title: 'Where to keep your books', defaultPath: from, properties: ['openDirectory', 'createDirectory'] })).filePaths[0],

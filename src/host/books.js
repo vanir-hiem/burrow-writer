@@ -2,6 +2,7 @@
 // Books on disk. A book is a folder of ordinary files:
 //   book.json                 order of chapters and scenes, goals, title
 //   scenes/<title>-<id>.md    the writing, one file per scene; the id ties it to book.json
+//   scenes/script-<id>.fountain   a script instead: all of it in one file, which the app treats as the book's only scene
 //   notes/<heading>/          people, places and research: see notes.js
 //   snapshots/<id>/, backups/, trash/
 // Rules: write crash-safe (burrow-core), never overwrite a file that changed outside the app, never delete writing.
@@ -12,7 +13,8 @@ const crypto = require('crypto');
 const { atomic } = require('burrow-core');
 const { createNotes } = require('./notes');
 
-const FORMAT = 1, ID = /^[a-z0-9]{6}$/, SCENE_FILE = /-([a-z0-9]{6})\.md$/, STALE = 2 * 60e3;
+// Novels stay at format 1, so older versions keep opening them. A script is 2, which those politely refuse.
+const FORMAT = 2, SCRIPTS = { screen: 'Untitled script', stage: 'Untitled play' }, ID = /^[a-z0-9]{6}$/, SCENE_FILE = /-([a-z0-9]{6})\.(?:md|fountain)$/, STALE = 2 * 60e3;
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
 const newId = () => Array.from(crypto.randomBytes(6), b => LETTERS[b % LETTERS.length]).join('');
 const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f’']/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '');
@@ -46,16 +48,20 @@ function clean(raw) {
     seen.add(s.id);
     return { id: s.id, title: str(s.title), synopsis: str(s.synopsis, 5000), stage: [0, 1, 2, 3].includes(s.stage) ? s.stage : 0 };
   };
-  const days = {};
+  const days = {}, script = Object.hasOwn(SCRIPTS, raw.kind);
   for (const [k, v] of Object.entries(raw.days || {})) if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(v)) days[k] = v;
-  return {
-    format: FORMAT, title: str(raw.title) || 'Untitled novel', author: str(raw.author), color: /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : '#22252d',
+  const book = {
+    format: script ? 2 : 1, ...(script && { kind: raw.kind, source: str(raw.source), contact: str(raw.contact) }),
+    title: str(raw.title) || SCRIPTS[raw.kind] || 'Untitled novel', author: str(raw.author), color: /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : script ? '#f4f1e6' : '#22252d',
     goal: whole(raw.goal, 300), target: whole(raw.target, 50000), due: /^\d{4}-\d\d-\d\d$/.test(raw.due) ? raw.due : '', days,
     last: ID.test(raw.last) ? raw.last : '',
     chapters: (Array.isArray(raw.chapters) ? raw.chapters : []).filter(c => c && typeof c === 'object')
       .map(c => ({ id: ID.test(c.id) ? c.id : newId(), title: str(c.title) || 'Untitled chapter', scenes: (Array.isArray(c.scenes) ? c.scenes : []).map(scene).filter(Boolean) })),
   };
+  if (script) book.chapters = [{ id: book.chapters[0]?.id || newId(), title: 'Script', scenes: book.chapters.flatMap(c => c.scenes).slice(0, 1) }];
+  return book;
 }
+const fileName = (book, s) => (book.kind ? `script-${s.id}.fountain` : `${slug(s.title) || 'scene'}-${s.id}.md`);
 
 function createBooks({ root, now = Date.now, computer = os.hostname(), pid = process.pid }) {
   const me = crypto.randomBytes(8).toString('hex');
@@ -87,20 +93,21 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     return ls(root()).filter(d => fs.existsSync(path.join(root(), d, 'scenes'))).map(d => {
       const f = path.join(root(), d, 'book.json'), b = clean(atomic.readJson(f) || { title: d });
       let at = 0; try { at = fs.statSync(f).mtimeMs; } catch { /* rebuilt on open */ }
-      return { id: d, title: b.title, author: b.author, color: b.color, at };
+      return { id: d, title: b.title, author: b.author, color: b.color, ...(b.kind && { kind: b.kind }), at };
     }).sort((a, b) => b.at - a.at);
   }
   // chapters: [{ title, scenes: [{ title, text, synopsis, stage }] }]; without them, one empty chapter and scene.
   // notes: [{ kind, title, text, ext, data }], ext and data for a picture.
-  function create({ title, author, color, target, chapters, notes = [] } = {}) {
-    const base = safeName(title, 'Untitled novel'); let id = base;
+  // kind: 'screen' or 'stage' for a script, whose whole text is one scene.
+  function create({ title, author, color, target, kind, source, contact, chapters, notes = [] } = {}) {
+    const base = safeName(title, SCRIPTS[kind] || 'Untitled novel'); let id = base;
     for (let n = 2; fs.existsSync(path.join(root(), id)); n++) id = `${base} ${n}`;
     const dir = path.join(root(), id);
     const from = chapters?.length ? chapters : [{ title: 'Chapter 1', scenes: [{ title: '', text: '' }] }];
     const texts = [];
-    const book = clean({ title: str(title).trim(), author, color, target, chapters: from.map(c => ({ id: newId(), title: c.title, scenes: c.scenes.map(s => { const sid = newId(); texts.push([sid, s]); return { id: sid, title: s.title, synopsis: s.synopsis, stage: s.stage ?? (s.text ? 1 : 0) }; }) })) });
+    const book = clean({ title: str(title).trim(), author, color, target, kind, source, contact, chapters: from.map(c => ({ id: newId(), title: c.title, scenes: c.scenes.map(s => { const sid = newId(); texts.push([sid, s]); return { id: sid, title: s.title, synopsis: s.synopsis, stage: s.stage ?? (s.text ? 1 : 0) }; }) })) });
     fs.mkdirSync(path.join(dir, 'scenes'), { recursive: true });
-    for (const [sid, s] of texts) put(dir, path.join(dir, 'scenes', `${slug(s.title) || 'scene'}-${sid}.md`), s.text || '');
+    for (const [sid, s] of texts) put(dir, path.join(dir, 'scenes', fileName(book, { ...s, id: sid })), s.text || '');
     for (const n of notes) paper.add(dir, n.kind, n);
     put(dir, path.join(dir, 'book.json'), pack(book));
     return id;
@@ -134,16 +141,23 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
       atomic.keepBroken(file);
       raw = backups(id).map(b => atomic.readJson(path.join(dir, 'backups', b.name, 'book.json'))).find(Boolean);
       notices.push(raw ? 'The chapter list was damaged, so it was brought back from a backup.' : 'The chapter list was damaged. Every scene is here, but the order may need fixing.');
-      raw = raw || { title: id };
+      const kind = ls(path.join(dir, 'scenes')).some(f => /\.fountain$/i.test(f)) ? 'screen' : undefined; // nothing left says whether it was a play; About this script can change it
+      raw = raw || { title: id, kind };
     }
-    const book = clean(raw), texts = {};
+    const book = clean(raw), texts = {}, own = book.kind ? /\.fountain$/i : /\.md$/i, ext = book.kind ? '.fountain' : '.md';
     // Give any file someone dropped in an id, then add everything the list doesn't know about.
     for (const f of ls(path.join(dir, 'scenes'))) {
-      if (/\.md$/i.test(f) && !SCENE_FILE.test(f)) patient(() => fs.renameSync(path.join(dir, 'scenes', f), path.join(dir, 'scenes', `${f.slice(0, -3)}-${newId()}.md`)));
+      if (own.test(f) && !SCENE_FILE.test(f)) patient(() => fs.renameSync(path.join(dir, 'scenes', f), path.join(dir, 'scenes', `${f.slice(0, -ext.length)}-${newId()}${ext}`)));
     }
-    const files = sceneFiles(dir), known = new Set(book.chapters.flatMap(c => c.scenes.map(s => s.id)));
+    const files = sceneFiles(dir);
+    if (book.kind && !files.has(book.chapters[0].scenes[0]?.id)) { // its file was renamed or replaced: take the newest script there is
+      const at = (f) => fs.statSync(f).mtimeMs, [sid] = [...files].filter(([, f]) => own.test(f)).sort((a, b) => at(b[1]) - at(a[1]))[0] || [];
+      if (sid) book.chapters[0].scenes = [{ id: sid, title: '', synopsis: '', stage: 1 }];
+    }
+    const known = new Set(book.chapters.flatMap(c => c.scenes.map(s => s.id)));
     const found = [...files].filter(([sid]) => !known.has(sid));
-    if (found.length) {
+    if (found.length && book.kind) notices.push('This script’s folder has another script in it. Yours is open here, and the other one is still in the “scenes” folder.');
+    else if (found.length) {
       const title = (f) => { const t = path.basename(f).replace(SCENE_FILE, '').replace(/-+/g, ' ').trim(); return t === 'scene' ? '' : t.charAt(0).toUpperCase() + t.slice(1); };
       book.chapters.push({ id: newId(), title: 'Found scenes', scenes: found.map(([sid, f]) => ({ id: sid, title: title(f), synopsis: '', stage: 1 })) });
       notices.push(`${found.length === 1 ? 'A scene' : `${found.length} scenes`} that wasn’t in the chapter list was added at the end, under “Found scenes”.`.replace(/scenes that wasn’t/, 'scenes that weren’t'));
@@ -151,14 +165,14 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     if (!book.chapters.length) book.chapters.push({ id: newId(), title: 'Chapter 1', scenes: [] });
     for (const c of book.chapters) for (const s of c.scenes) {
       if (!files.has(s.id)) {
-        const old = backups(id).map(b => ls(path.join(dir, 'backups', b.name, 'scenes')).filter(f => f.endsWith(`-${s.id}.md`)).map(f => text(path.join(dir, 'backups', b.name, 'scenes', f)))[0]).find(t => t != null);
-        const f = path.join(dir, 'scenes', `${slug(s.title) || 'scene'}-${s.id}.md`);
+        const old = backups(id).map(b => ls(path.join(dir, 'backups', b.name, 'scenes')).filter(f => SCENE_FILE.exec(f)?.[1] === s.id).map(f => text(path.join(dir, 'backups', b.name, 'scenes', f)))[0]).find(t => t != null);
+        const f = path.join(dir, 'scenes', fileName(book, s)), what = book.kind ? 'The script’s file' : `The file for “${s.title || 'Untitled scene'}”`;
         put(dir, f, old || ''); files.set(s.id, f);
-        notices.push(old ? `The file for “${s.title || 'Untitled scene'}” was missing, so it was brought back from a backup.` : `The file for “${s.title || 'Untitled scene'}” is missing and no backup has it. The scene is empty.`);
+        notices.push(old ? `${what} was missing, so it was brought back from a backup.` : `${what} is missing and no backup has it. The ${book.kind ? 'script' : 'scene'} is empty.`);
       }
       texts[s.id] = patient(() => fs.readFileSync(files.get(s.id), 'utf8'));
     }
-    if (!book.chapters.some(c => c.scenes.length)) { const s = { id: newId(), title: '', synopsis: '', stage: 0 }; put(dir, path.join(dir, 'scenes', `scene-${s.id}.md`), ''); book.chapters[0].scenes.push(s); texts[s.id] = ''; }
+    if (!book.chapters.some(c => c.scenes.length)) { const s = { id: newId(), title: '', synopsis: '', stage: 0 }; put(dir, path.join(dir, 'scenes', fileName(book, s)), ''); book.chapters[0].scenes.push(s); texts[s.id] = ''; }
     const { notes, raws } = paper.open(dir);
     lock(dir);
     const index = pack(book);
@@ -189,9 +203,9 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     }
     if (disk !== next) put(dir, file, next);
     m.index = next;
-    const files = sceneFiles(dir); // file names follow the titles, so the folder reads well without the app
-    for (const s of clean(book).chapters.flatMap(c => c.scenes)) {
-      const from = files.get(s.id), to = path.join(dir, 'scenes', `${slug(s.title) || 'scene'}-${s.id}.md`);
+    const files = sceneFiles(dir), clear = clean(book); // file names follow the titles, so the folder reads well without the app
+    for (const s of clear.chapters.flatMap(c => c.scenes)) {
+      const from = files.get(s.id), to = path.join(dir, 'scenes', fileName(clear, s));
       if (from && from !== to) { try { fs.renameSync(from, to); } catch { /* only a name; tried again on the next save */ } }
     }
     return { ok: true };
@@ -207,7 +221,7 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     return { ok: true };
   }
   function untrash(id, sid) {
-    const dir = dirOf(id), f = ID.test(sid) && ls(path.join(dir, 'trash')).find(n => n.endsWith(`-${sid}.md`));
+    const dir = dirOf(id), f = ID.test(sid) && ls(path.join(dir, 'trash')).find(n => SCENE_FILE.exec(n)?.[1] === sid);
     if (!f) throw new Error('That scene is not in the trash folder any more.');
     patient(() => fs.renameSync(path.join(dir, 'trash', f), path.join(dir, 'scenes', f)));
     return takeTheirs(id, sid);
@@ -231,16 +245,15 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
 
   // ---- snapshots: one scene, kept by hand ----
   function snapshot(id, sid, md, name) {
-    fileOf(id, sid);
-    const dir = path.join(dirOf(id), 'snapshots', sid), base = `${stamp(now())} ${safeName(name, 'Snapshot').slice(0, 60)}`; fs.mkdirSync(dir, { recursive: true });
-    let f = `${base}.md`; for (let n = 2; fs.existsSync(path.join(dir, f)); n++) f = `${base} (${n}).md`;
+    const ext = path.extname(fileOf(id, sid)), dir = path.join(dirOf(id), 'snapshots', sid), base = `${stamp(now())} ${safeName(name, 'Snapshot').slice(0, 60)}`; fs.mkdirSync(dir, { recursive: true });
+    let f = base + ext; for (let n = 2; fs.existsSync(path.join(dir, f)); n++) f = `${base} (${n})${ext}`;
     patient(() => fs.writeFileSync(path.join(dir, f), md, { flag: 'wx', flush: true }));
     return { ok: true };
   }
   function snapshots(id, sid) {
     if (!ID.test(sid)) throw new Error('No such scene.');
     const dir = path.join(dirOf(id), 'snapshots', sid);
-    return ls(dir).filter(f => /\.md$/.test(f)).sort().reverse().map(f => ({ name: f.replace(/^\d{4}-\d\d-\d\d \d{6} /, '').slice(0, -3), at: unstamp(f), text: text(path.join(dir, f)) || '' }));
+    return ls(dir).filter(f => /\.(md|fountain)$/.test(f)).sort().reverse().map(f => ({ name: path.parse(f).name.replace(/^\d{4}-\d\d-\d\d \d{6} /, ''), at: unstamp(f), text: text(path.join(dir, f)) || '' }));
   }
 
   // ---- backups: the whole book, made by itself ----
@@ -270,7 +283,7 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     const notes = fs.existsSync(path.join(from, 'notes')) && paper.texts(from); // backups from before 0.3 have none, so they leave notes alone
     backup(id);
     const keep = new Set(scenes.map(([f]) => SCENE_FILE.exec(f)?.[1]));
-    for (const [sid, f] of sceneFiles(dir)) if (!keep.has(sid)) trash(id, sid); else if (!scenes.some(([n]) => n === path.basename(f))) patient(() => fs.renameSync(f, path.join(dir, 'scenes', scenes.find(([n]) => n.endsWith(`-${sid}.md`))[0])));
+    for (const [sid, f] of sceneFiles(dir)) if (!keep.has(sid)) trash(id, sid); else if (!scenes.some(([n]) => n === path.basename(f))) patient(() => fs.renameSync(f, path.join(dir, 'scenes', scenes.find(([n]) => SCENE_FILE.exec(n)?.[1] === sid)[0])));
     for (const [f, t] of scenes) put(dir, path.join(dir, 'scenes', f), t);
     if (notes) paper.restore(dir, notes);
     put(dir, path.join(dir, 'book.json'), index);

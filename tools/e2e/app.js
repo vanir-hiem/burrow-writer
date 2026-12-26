@@ -33,7 +33,7 @@ async function start({ dir = temp(), docs = path.join(dir, 'docs'), shell = fals
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable'); await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const js = async (code) => { const r = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
   const until = async (code, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(40)) if (await js(`!!(${code})`)) return true; throw new Error(`Waited ${ms} ms for: ${code}`); };
-  const KEYS = { Enter: 13, Backspace: 8, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowRight: 39, End: 35, Home: 36 };
+  const KEYS = { Enter: 13, Tab: 9, Backspace: 8, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowRight: 39, End: 35, Home: 36 };
   const key = async (k, mods = 0) => {
     const p = { key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: KEYS[k] || k.toUpperCase().charCodeAt(0), modifiers: mods };
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...p, ...(k === 'Enter' && !mods ? { text: '\r' } : {}) }); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...p });

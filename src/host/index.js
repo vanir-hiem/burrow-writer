@@ -6,8 +6,10 @@ const path = require('path');
 const { createBooks, safeName } = require('./books');
 const docx = require('./docx');
 const epub = require('./epub');
+const fdx = require('./fdx');
 const markdown = require('../engine/markdown');
 const manuscript = require('../engine/manuscript');
+const SC = require('../engine/script');
 const { newer } = require('burrow-core');
 
 const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Atkinson Hyperlegible', 'Courier New'];
@@ -15,6 +17,7 @@ const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Atkinson Hyperlegible'
 const FRESH = { skin: 'burrow', magnetic: false };
 const DEFAULTS = { skin: 'notebook', magnetic: true, calm: false, colour: '', glassBack: 'aurora', glassClear: false, theme: 'system', font: FONTS[0], size: 19, spelling: true, updates: true, folder: '', words: [], window: null, tipsDone: false, author: '' };
 const FORMATS = { word: ['docx', 'Word document'], pdf: ['pdf', 'PDF'], md: ['md', 'Markdown'], epub: ['epub', 'Ebook'] };
+const SCRIPTS = { pdf: FORMATS.pdf, word: FORMATS.word, fdx: ['fdx', 'Final Draft'], fountain: ['fountain', 'Fountain'] };
 
 // Burrow Writer and an app that hosts its screens share one settings file, so read it again before each change.
 const shared = (config) => ({ ...config, save: (p) => { config.init(); return config.save(p); } });
@@ -50,7 +53,7 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
         return { ok: true };
       },
     }),
-    create: ({ title, author, color }) => { if (author) config.save({ author: String(author).slice(0, 300) }); return { id: books.create({ title, author, color }) }; },
+    create: ({ title, author, color, kind }) => { if (author) config.save({ author: String(author).slice(0, 300) }); return { id: books.create({ title, author, color, kind }) }; },
     sample: () => ({ id: books.create(require('./sample')) }),
     open: ({ id, force }) => books.open(id, { force: force === true }),
     close: ({ id }) => { books.close(id); return shelf(); },
@@ -80,22 +83,34 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
     async import() {
       const file = await pick.open();
       if (!file) return { cancelled: true };
-      const buf = fs.readFileSync(file), word = /\.docx?$/i.test(file) || buf.subarray(0, 2).toString() === 'PK';
+      const buf = fs.readFileSync(file);
+      if (/\.(fountain|fdx)$/i.test(file)) {
+        const f = /\.fdx$/i.test(file) ? fdx.read(buf.toString('utf8')) : (({ body, ...t }) => ({ ...t, ...SC.read(body) }))(SC.readTitle(buf.toString('utf8')));
+        const heads = f.lines.filter(l => l.k === 'scene'), kind = heads.length && !heads.some(l => SC.HEAD.test(SC.text(l))) ? 'stage' : 'screen'; // About this script can change it
+        const id = books.create({ title: f.title || path.basename(file).replace(/\.\w+$/, ''), author: f.author, source: f.source, contact: f.contact, kind, chapters: [{ scenes: [{ text: SC.write(f.lines) }] }] });
+        return { id, left: f.left, script: kind };
+      }
+      const word = /\.docx?$/i.test(file) || buf.subarray(0, 2).toString() === 'PK';
       const got = word ? docx.read(buf) : { blocks: markdown.parse(buf.toString('utf8')), left: [] };
       const d = manuscript.split(got.blocks, got);
       const id = books.create({ title: d.title || path.basename(file).replace(/\.\w+$/, ''), author: d.author,
         chapters: d.chapters.map(c => ({ title: c.title, scenes: c.scenes.map(s => ({ title: '', text: markdown.serialize(s) })) })) });
       return { id, left: got.left, chapters: d.chapters.length };
     },
-    async export({ id, format, look, skip }) {
-      if (!Object.hasOwn(FORMATS, format)) throw new Error('Pick a file type first.');
-      const dir = books.dirOf(id), { book, texts } = books.read(id), d = manuscript.fromBook(book, texts, Array.isArray(skip) ? skip : []);
+    async export({ id, format, look, skip, title, nums }) {
+      const dir = books.dirOf(id), { book, texts } = books.read(id), types = book.kind ? SCRIPTS : FORMATS;
+      if (!Object.hasOwn(types, format)) throw new Error('Pick a file type first.');
+      const d = manuscript.fromBook(book, texts, Array.isArray(skip) && !book.kind ? skip : []);
       if (!d.chapters.length) throw new Error('Tick at least one chapter to export.');
-      const [ext, label] = FORMATS[format], lk = look === 'book' ? 'book' : 'ms';
+      const [ext, label] = types[format], lk = look === 'book' ? 'book' : 'ms';
       const file = await pick.save({ name: `${safeName(book.title, 'Untitled novel')}.${ext}`, ext, label });
       if (!file) return { cancelled: true };
       if (!path.relative(dir, path.resolve(file)).startsWith('..') && path.parse(dir).root === path.parse(path.resolve(file)).root) throw new Error('That is the folder Burrow Writer keeps this book in. Pick somewhere else for the export.');
-      const data = format === 'word' ? docx.write(d, lk, { paper }) : format === 'pdf' ? await pdf(d, lk) : format === 'epub' ? epub.write(d) : manuscript.toMarkdown(d);
+      const script = async () => {
+        const { lines } = SC.read(Object.values(texts)[0]), o = { title: title !== false, nums: nums === true, paper };
+        return format === 'pdf' ? pdf({ title: book.title, sheets: SC.sheets(book, lines, o) }, 'script') : format === 'word' ? docx.writeScript(book, lines, o) : format === 'fdx' ? fdx.write(book, lines, o) : SC.toFountain(book, lines, o);
+      };
+      const data = book.kind ? await script() : format === 'word' ? docx.write(d, lk, { paper }) : format === 'pdf' ? await pdf(d, lk) : format === 'epub' ? epub.write(d) : manuscript.toMarkdown(d);
       try { fs.writeFileSync(file, data); } catch (e) {
         throw new Error(['EBUSY', 'EPERM', 'EACCES'].includes(e.code) ? 'Couldn’t save there. If the file is open in another program, close it and try again.' : `Couldn’t save the file (${e.code || e.message}).`);
       }

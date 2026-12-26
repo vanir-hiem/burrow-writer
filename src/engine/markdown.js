@@ -5,7 +5,7 @@
 // Runs in both the app window and Node.
 (function (root, make) { if (typeof module === 'object') module.exports = make(); else root.BWMarkdown = make(); }(this, function () {
   const BREAK = /^\s*(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,}|#)$/;
-  const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+  const HEADING = /^(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/;
   const KEEPS_LINE = /^\s*(?:[-+*]\s|\d+[.)]\s|>)/;
   const BLANK = '&nbsp;'; // how Markdown spells an empty paragraph
 
@@ -77,7 +77,7 @@
     return s.trim().split('\n').map(l => (/^\s*#{1,6}(\s|$)/.test(l) || BREAK.test(l) || l.trim() === BLANK ? l.replace(/\S/, '\\$&') : l)).join('\\\n');
   }
   function serialize(blocks) {
-    const out = blocks.map(k => (k.type === 'break' ? '* * *' : k.type === 'h' ? '#'.repeat(k.level || 2) + ' ' + inlineOut(k.runs).replace(/\\?\n/g, ' ') : inlineOut(k.runs) || BLANK));
+    const out = blocks.map(k => (k.type === 'break' ? '* * *' : k.type === 'h' ? '#'.repeat(k.level || 2) + ' ' + inlineOut(k.runs).replace(/\\?\n/g, ' ').replace(/(^|\s)(#+)$/, '$1\\$2') : inlineOut(k.runs) || BLANK));
     while (out.length && out[out.length - 1] === BLANK) out.pop();
     return out.length ? out.join('\n\n') + '\n' : '';
   }

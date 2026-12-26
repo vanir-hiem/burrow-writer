@@ -141,7 +141,7 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
       atomic.keepBroken(file);
       raw = backups(id).map(b => atomic.readJson(path.join(dir, 'backups', b.name, 'book.json'))).find(Boolean);
       notices.push(raw ? 'The chapter list was damaged, so it was brought back from a backup.' : 'The chapter list was damaged. Every scene is here, but the order may need fixing.');
-      const kind = ls(path.join(dir, 'scenes')).some(f => /\.fountain$/i.test(f)) ? 'screen' : undefined; // nothing left says whether it was a play; About this script can change it
+      const had = ls(path.join(dir, 'scenes')), kind = had.some(f => /\.fountain$/i.test(f)) && !had.some(f => /\.md$/i.test(f)) ? 'screen' : undefined; // nothing left says whether it was a play; About this script can change it
       raw = raw || { title: id, kind };
     }
     const book = clean(raw), texts = {}, own = book.kind ? /\.fountain$/i : /\.md$/i, ext = book.kind ? '.fountain' : '.md';

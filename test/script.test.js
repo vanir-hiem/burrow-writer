@@ -45,9 +45,19 @@ test('any mix of lines keeps every word, and settles after one save', () => {
   for (let n = 0; n < 4000; n++) {
     const lines = Array.from({ length: 1 + rnd(6) }, () => ({ k: kinds[rnd(7)], runs: Array.from({ length: rnd(4) }, () => ({ t: Array.from({ length: 1 + rnd(4) }, () => bits[rnd(bits.length)]).join(rnd(2) ? ' ' : ''), ...(rnd(4) ? {} : { b: true }), ...(rnd(4) ? {} : { i: true }) })) }));
     const words = (ls) => SC.up(ls.map(SC.text).join(' ')).replace(/[^\p{L}\p{N}]/gu, '').replace(/UNTITLED(ACT|SCENE)/g, ''), once = SC.write(lines), back = SC.read(once).lines;
-    if (/\/\*|\[\[|\]\]|#[\w.-]+#/.test(lines.map(SC.text).join(' '))) continue; // typed notes are tested below
-    assert.equal(words(back), words(lines), JSON.stringify([lines, once])); assert.equal(words(SC.read(SC.write(back)).lines), words(lines), once);
+    assert.equal(words(back), words(lines), JSON.stringify([lines, once])); if (once) for (const k of ['scene', 'act']) assert.equal(back.filter(l => l.k === k).length, lines.filter(l => l.k === k).length, `${k}\n${once}`); assert.equal(words(SC.read(SC.write(back)).lines), words(lines), once);
   }
+});
+test('half a note, a bold heading and a heading turned into something else lose nothing', () => {
+  const b = (k, t) => ({ k, runs: [{ t, b: true }] });
+  const all = [L('scene', 'INT. A', { syn: 'She [[ asks /* *why* ]' }), L('action', 'Bob waits. [[fix this'), b('scene', 'INT. B - DAY'), L('character', 'BOB'), L('dialogue', '[[ask Ann'), L('dialogue', 'about this]]'), b('transition', 'CUT TO:'), { k: 'scene', runs: [{ t: 'INT.', i: true }, { t: ' C' }], syn: 'x' }, L('action', 'Then. [[later]] and ]] [[[x]]')];
+  const back = SC.read(SC.write(all)).lines; assert.deepEqual(plain(back), plain(all)); assert.deepEqual(back.map(l => l.syn), all.map(l => l.syn)); assert.ok(back[2].runs[0].b);
+  assert.deepEqual(plain(SC.read(SC.write([L('action', 'Was a heading', { syn: 'She leaves' })])).lines), [['action', '[[She leaves]]'], ['action', 'Was a heading']]);
+  assert.equal(SC.read('One. [[open\n\nINT. B - DAY\n\nTwo. shut]]').lines.length, 3);
+});
+test('odd files are read quickly, and an emoji is never cut in two', () => {
+  const t0 = Date.now(); for (const s of ['INT. x' + ' '.repeat(60000) + 'y', '('.repeat(60000), '[['.repeat(30000)]) SC.read(s); assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+  for (const r of SC.rows(L('action', 'a' + '😀'.repeat(100)), 'screen')) assert.ok(SC.text(r).isWellFormed());
 });
 test('notes and cut passages stay in the file but never print', () => {
   const { lines } = SC.read('INT. A - DAY\n\nHe waits. [[Too\nlong?]] He goes.\n\n/* Old line.\n\nMore of it. */\n\nEnd.');

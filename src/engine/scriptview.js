@@ -165,7 +165,7 @@
           const { node: n, pos } = here(v.state); if (t !== '.' || stage() || n.attrs.k !== 'action' || !/^(int|ext|i\/e)$/i.test(n.textContent)) return false;
           dispatch(v.state.tr.insertText('.', from, to).setNodeMarkup(pos, null, { ...n.attrs, k: 'scene' })); return true;
         },
-        clipboardTextParser: (t) => new P.Slice(toDoc(SC.read(t).lines).content, 1, 1),
+        clipboardTextParser: (t) => /[\r\n]/.test(t) && new P.Slice(toDoc(SC.read(t).lines).content, 1, 1),
         clipboardTextSerializer: (s) => (s.content.childCount > 1 ? SC.write(linesOf(s.content)) : s.content.textBetween(0, s.content.size)),
       });
       drawKind();
@@ -255,7 +255,7 @@
       e.preventDefault(); const p = swap(+row.dataset.p, e.key === 'ArrowUp' ? -1 : 1); app.drawTree(); if (app.view === 'board') drawBoard(); $(`#tree [data-p="${p}"]`)?.focus();
     });
     let from = null; const CARD = '.ic[data-p],#tree [data-n0]', spot = (e) => from !== null && e.target.closest?.(CARD);
-    document.addEventListener('dragstart', (e) => { const t = app.isScript() && e.target.closest?.(CARD); if (t) { from = +t.dataset.p; e.dataTransfer.setData('text/x-scene', 'x'); e.dataTransfer.effectAllowed = 'move'; } });
+    document.addEventListener('dragstart', (e) => { const t = app.isScript() && e.target.matches?.(CARD) && e.target; if (t) { from = +t.dataset.p; e.dataTransfer.setData('text/x-scene', 'x'); e.dataTransfer.effectAllowed = 'move'; } });
     document.addEventListener('dragover', (e) => { const t = spot(e); if (t) { e.dataTransfer.dropEffect = 'move'; t.classList.add(app.past(t, e) ? 'overb' : 'over'); } });
     document.addEventListener('drop', (e) => { const t = spot(e); if (t) { moveTo(from, +t.dataset.p, app.past(t, e)); from = null; app.drawTree(); if (app.view === 'board') drawBoard(); } });
     document.addEventListener('dragend', () => { from = null; });

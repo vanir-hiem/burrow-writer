@@ -10,7 +10,7 @@ const KINDS = { ...Object.fromEntries(Object.entries(TYPES).map(([k, t]) => [t, 
 
 // -> { title, author, lines, left }
 function read(source) {
-  const xml = source.replace(/^\uFEFF/, '').replace(/<!--[^]*?-->/g, '');
+  const xml = source.replace(/^\uFEFF/, '').replace(/<!--(?:(?!<!--)[^])*?-->/g, '');
   if (!/<FinalDraft\b/.test(xml)) throw new Error('This is not a Final Draft script, or it is damaged. If it is an older .fdr file, open it in Final Draft and save it as .fdx first.');
   const out = [], front = [], left = new Set(), open = [], within = []; let words = null, scene = null;
   const inside = (n) => within.includes(n);
@@ -27,7 +27,7 @@ function read(source) {
   }
   const cut = (runs, a, z) => { let at = 0; return runs.map(r => { const t = r.t.slice(Math.max(0, a - at), Math.max(0, z - at)); at += r.t.length; return { ...r, t }; }); };
   // Only the script itself and its title page: the rest of the file is Final Draft's own settings.
-  for (const [, tag, chars] of xml.matchAll(/<([^>]+)>|([^<]+)/g)) {
+  for (const [, tag, chars] of xml.matchAll(/<([^<>]+)>|([^<]+)/g)) {
     if (chars !== undefined) { if (words) words.t += plain(chars); continue; }
     const name = /^\/?([\w:]+)/.exec(tag)?.[1], close = tag[0] === '/', self = tag.endsWith('/'); if (!name) continue;
     if (name === 'Paragraph') {

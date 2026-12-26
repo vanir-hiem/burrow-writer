@@ -8,16 +8,24 @@
   const HEAD = /^(?:int|ext|est|i\/e|int\.?\/ext)[. ]/i, CUT = /TO:$|^FADE\b/, SPEECH = ['paren', 'dialogue'], TALK = ['character', ...SPEECH];
   const NO_ACT = 'Untitled act', NO_SCENE = 'Untitled scene';
   const up = (s) => { const all = s.toUpperCase(); return all.length === s.length ? all : s.replace(/./gu, c => { const u = c.toUpperCase(); return u.length === c.length ? u : c; }); }; // keeps the length, so places in the text still fit
-  const caps = (s) => { const t = s.replace(/\(.*?\)/g, ''); return t === up(t) && /\p{Lu}/u.test(t); };
+  const caps = (s) => { const t = s.replace(/\([^()]*\)/g, ''); return t === up(t) && /\p{Lu}/u.test(t); };
   const text = (l) => md.text(l);
   const line = (k, s, more) => ({ k, runs: md.inline(s), ...more });
 
   // ---- Fountain ----
+  const NOTE = /\[\[(?:(?!\[\[).)*?\]\]/g;
+  const bare = (s) => s.replace(/\[\[|\]\]/g, ' ');
+  // Runs as they go in the file. A [[ or ]] without its other half on the line is escaped, or it would take in the lines after it.
+  function spell(runs) {
+    const s = md.inlineOut(runs).replace(/\n/g, ' ').replace(/(?<!\\)\/(?=\*)/g, '\\/'), safe = (t) => t.replace(/[[\]](?=[[\]])|(?<=[[\]])[[\]]/g, '\\$&'); let out = '', at = 0;
+    for (const m of s.matchAll(NOTE)) { out += safe(s.slice(at, m.index)) + m[0]; at = m.index + m[0].length; }
+    return out + safe(s.slice(at));
+  }
   // Notes ([[…]]) stay in the text and never print. What we can't keep is named in `left`; the words themselves always stay.
   function read(source) {
     const left = new Set(), out = []; let talk = false;
-    const note = (_, s) => `[[${s.replace(/\[\[|\]\]/g, ' ').replace(/\s+/g, ' ').trim()}]]`;
-    const src = String(source || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/(?<!\\)\/\*([^]*?)\*\//g, note).replace(/\[\[([^]*?)\]\]/g, note).split('\n');
+    const note = (_, s) => `[[${bare(s).replace(/\s+/g, ' ').trim()}]]`;
+    const src = String(source || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/(?<!\\)\/\*([^]*?)\*\//g, note).replace(/(?<!\\)\[\[((?:(?!\[\[|\n[ \t]?\n)[^])*?)\]\]/g, note).split('\n');
     src.forEach((raw, i) => {
       const t = raw.trim(), alone = !src[i - 1]?.trim(), last = out.at(-1);
       if (!t) { if (!(talk && raw.length > 1)) talk = false; return; } // two spaces keep a speech going over an empty line
@@ -25,11 +33,11 @@
       const stage = /^\[\[Stage: (.+)\]\]$/.exec(t);
       if (stage && last?.k === 'scene' && STAGES.includes(stage[1])) { last.st = STAGES.indexOf(stage[1]); return; }
       if (/^={3,}$/.test(t)) { left.add('page breaks'); return; }
-      if (t[0] === '=') { const s = t.slice(1).trim(); if (last?.k === 'scene') last.syn = [last.syn, s].filter(Boolean).join(' '); else if (s) out.push(line('action', `[[${s}]]`)); return; }
+      if (t[0] === '=') { const s = t.slice(1).trim(); if (last?.k === 'scene') last.syn = [last.syn, md.text({ runs: md.inline(s) })].filter(Boolean).join(' '); else if (s) out.push(line('action', `[[${s}]]`)); return; }
       if (t[0] === '#') { const s = t.replace(/^#+\s*/, ''); out.push(line('act', s === NO_ACT ? '' : s)); return; }
       if (/^>.*[^\\]<$/.test(t)) { const l = line('action', t.slice(1, -1).trim()); if (last?.k === 'act' && up(text(last)) === up(text(l))) return; left.add('centring'); out.push(l); return; }
       if (/^\.(?!\.)/.test(t) || HEAD.test(t)) {
-        const s = t.replace(/^\./, '').replace(/\s*#[\w.-]+#$/, () => { left.add('scene numbers'); return ''; }); out.push(line('scene', s === NO_SCENE ? '' : s));
+        const s = t.replace(/^\./, '').replace(/(?<!\s)\s*#[\w.-]+#$/, () => { left.add('scene numbers'); return ''; }); out.push(line('scene', s === NO_SCENE ? '' : s));
       } else if (t[0] === '!') out.push(line('action', t.slice(1))); else if (t[0] === '>') out.push(line('transition', t.slice(1).trim()));
       else if (alone && caps(t) && CUT.test(t)) out.push(line('transition', t));
       else if (t[0] === '@' || (alone && caps(t) && src[i + 1]?.trim())) {
@@ -41,22 +49,23 @@
   }
 
   function write(lines) {
-    const out = [], full = lines.filter(l => l.k === 'scene' || l.k === 'act' || text(l).trim()); let prev = '';
+    // what happened in a scene whose heading became another kind of line stays, as a note
+    const out = [], full = lines.flatMap(l => (l.syn && l.k !== 'scene' ? [{ k: 'action', runs: [{ t: `[[${bare(l.syn)}]]` }] }, l] : [l])).filter(l => l.k === 'scene' || l.k === 'act' || text(l).trim()); let prev = '';
     full.forEach((l, n) => {
       const orphan = SPEECH.includes(l.k) && !TALK.includes(prev), k = orphan ? 'action' : l.k; // a speech nobody says is read back as action
       const runs = orphan && l.k === 'paren' ? [{ t: '(' }, ...l.runs, { t: ')' }] : l.runs, t = text({ runs }).trim(), T = up(t);
-      const s = (big) => md.inlineOut(big ? runs.map(r => ({ ...r, t: up(r.t) })) : runs).replace(/\n/g, ' ').replace(/(?<!\\)\/(?=\*)/g, '\\/');
+      const s = (big) => spell(big ? runs.map(r => ({ ...r, t: up(r.t) })) : runs), S = s(true); // bold and italic marks can hide what a line is, so it is told by how it is written, and forced if it must be
       let o;
       if (k === 'act') o = `# ${s() || NO_ACT}`;
-      else if (k === 'scene') o = (HEAD.test(t) ? s(true) : `.${s().replace(/^\./, '\\.') || NO_SCENE}`).replace(/#$/, '\\#');
-      else if (k === 'action') o = (caps(t) || HEAD.test(t) || /^[#=.>@!~]/.test(t) || (!out.length && /^[\w ]+:/.test(t)) ? '!' : '') + s();
-      else if (k === 'character') o = (caps(T) && !HEAD.test(T) && !CUT.test(T) && !/^[#=.>@!~[]/.test(T) && SPEECH.includes(full[n + 1]?.k) ? '' : '@') + s(true).replace(/\^$/, '\\^');
+      else if (k === 'scene') o = (HEAD.test(S) ? S : `.${s().replace(/^\./, '\\.') || NO_SCENE}`).replace(/#$/, '\\#');
+      else if (k === 'action') o = (caps(t) || HEAD.test(t) || /^(?:[#=.>@!~]|\[\[Stage:)/.test(t) || (!out.length && /^[\w ]+:/.test(t)) ? '!' : '') + s();
+      else if (k === 'character') o = (caps(T) && !HEAD.test(T) && !CUT.test(T) && !/^[#=.>@!~[]/.test(T) && SPEECH.includes(full[n + 1]?.k) ? '' : '@') + S.replace(/\^$/, '\\^');
       else if (k === 'paren') o = `(${s()})`;
       else if (k === 'dialogue') o = s().replace(/^~/, '\\~');
-      else o = out.length && caps(T) && /TO:$/.test(T) && !/^[#=.>@!~[]/.test(T) && !HEAD.test(T) ? s(true) : `> ${s(true).replace(/<$/, '\\<')}`;
+      else o = out.length && caps(S) && /TO:$/.test(S) && !/^[#=.>@!~[*_\\]/.test(S) && !HEAD.test(S) ? S : `> ${S.replace(/<$/, '\\<')}`;
       if (out.length && !(SPEECH.includes(k) && TALK.includes(prev))) out.push('');
       out.push(o);
-      if (k === 'scene' && l.syn) out.push('', `= ${l.syn.replace(/\s+/g, ' ').trim()}`);
+      if (k === 'scene' && l.syn) out.push('', `= ${spell([{ t: l.syn.replace(/\s+/g, ' ').trim() }])}`);
       if (k === 'scene' && l.st != null) out.push('', `[[Stage: ${STAGES[l.st]}]]`);
       prev = k;
     });
@@ -108,7 +117,7 @@
         let x = m.index; const y = x + m[0].length;
         if (a >= 0 && y - a <= w) { z = y; continue; }
         if (a >= 0) row(a, z);
-        while (y - x > w) { row(x, x + w); x += w; }
+        while (y - x > w) { const c = x + w - (/[\uDC00-\uDFFF]/.test(show[x + w]) ? 1 : 0); row(x, c); x = c; } // never through the middle of an emoji
         a = x; z = y;
       }
       row(a, z);

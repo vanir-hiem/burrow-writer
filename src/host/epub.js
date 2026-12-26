@@ -17,7 +17,9 @@ const page = (title, body) => `<?xml version="1.0" encoding="utf-8"?>
 function write(book) {
   const h = crypto.createHash('sha256').update(`${book.title}\n${book.author}`).digest('hex'); // the same book replaces itself on a reader
   const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
-  const chapters = book.chapters.map((c, k) => ({ ...c, file: `chapter-${k + 1}.xhtml` }));
+  const named = (t, other) => xml(t).trim() || other; // readers refuse an empty title
+  book = { ...book, title: named(book.title, 'Untitled novel'), author: named(book.author, '') };
+  const chapters = book.chapters.map((c, k) => ({ ...c, title: named(c.title, 'Untitled chapter'), file: `chapter-${k + 1}.xhtml` }));
   const pages = [
     ['title.xhtml', page(book.title, `<h1>${esc(book.title)}</h1>${book.author ? `<p class="by">${esc(book.author)}</p>` : ''}`)],
     ['nav.xhtml', page('Contents', `<nav epub:type="toc"><h2>Contents</h2><ol>${chapters.map(c => `<li><a href="${c.file}">${esc(c.title)}</a></li>`).join('')}</ol></nav>`)],

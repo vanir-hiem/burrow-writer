@@ -1,5 +1,13 @@
 # Changelog
 
+## New in 1.0.0:
+
+- Everything planned for novels is in, so this is 1.0
+- Writer runs on a current version of Electron, the engine under it, which gets security fixes again
+- PDFs: the header and page number no longer show on the title page
+- Ebooks pass the official EPUB checker, and a title left blank gets a plain one instead of a file some readers refuse
+- Bringing in a file, or adding a picture or PDF, starts in the folder you used last
+
 ## New in 0.8.0:
 
 - Glass has colour. It lies over a gradient you pick in Settings: Aurora, Sunset or Tide

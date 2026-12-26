@@ -1,7 +1,7 @@
 'use strict';
 // The Electron side of the writing screens: their page, bridge, menus, file windows, spelling and PDF printing.
 // Burrow Writer's own window (main.js) uses it, and so can another app that shows the screens in a view of its own.
-const { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, safeStorage, shell } = require('electron');
+const { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -26,9 +26,15 @@ function createShell({ contents, window, dir, stateDir = dir, errlog, documents,
   const logErr = (label, err) => { try { log.record(label, err); } catch { /* never throw from logging */ } };
   const spell = createSpell(() => config.get().words);
   const paper = ['US', 'CA', 'MX', 'PH', 'CL', 'CO'].includes(app.getLocaleCountryCode()) ? 'letter' : 'a4';
+  let last; // Electron 43+ starts every file window in Downloads unless told where
+  const file = async (title, name, extensions) => {
+    const f = (await dialog.showOpenDialog(window(), { title, defaultPath: last, properties: ['openFile'], filters: [{ name, extensions }] })).filePaths[0];
+    if (f) last = path.dirname(f);
+    return f;
+  };
   const pick = {
-    open: async () => (await dialog.showOpenDialog(window(), { title: 'Bring in a file', properties: ['openFile'], filters: [{ name: 'Word or Markdown', extensions: ['docx', 'doc', 'md', 'markdown', 'txt'] }] })).filePaths[0],
-    note: async () => (await dialog.showOpenDialog(window(), { title: 'Add a picture or PDF', properties: ['openFile'], filters: [{ name: 'Pictures and PDFs', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'pdf'] }] })).filePaths[0],
+    open: () => file('Bring in a file', 'Word or Markdown', ['docx', 'doc', 'md', 'markdown', 'txt']),
+    note: () => file('Add a picture or PDF', 'Pictures and PDFs', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'pdf']),
     save: async ({ name, ext, label }) => (await dialog.showSaveDialog(window(), { title: 'Export', defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: label, extensions: [ext] }] })).filePath,
     folder: async (from) => (await dialog.showOpenDialog(window(), { title: 'Where to keep your books', defaultPath: from, properties: ['openDirectory', 'createDirectory'] })).filePaths[0],
   };
@@ -67,7 +73,7 @@ function createShell({ contents, window, dir, stateDir = dir, errlog, documents,
       items.push(...(list.length ? list.map(s => ({ label: s, click: () => contents()?.replaceMisspelling(s) })) : [{ label: 'No suggestions', enabled: false }]), { type: 'separator' },
         { label: `Add “${word}” to your dictionary`, click: async () => { await host.invoke('settings', { words: [...config.get().words, word] }); tell('words'); } }, { type: 'separator' });
     }
-    if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { role: 'pasteAndMatchStyle', label: 'Paste without formatting', enabled: p.editFlags.canPaste && clipboard.availableFormats().includes('text/html') }, { type: 'separator' }, { role: 'selectAll' });
+    if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { role: 'pasteAndMatchStyle', label: 'Paste without formatting', enabled: p.editFlags.canPaste }, { type: 'separator' }, { role: 'selectAll' });
     else if (p.selectionText) items.push({ role: 'copy' });
     if (items.length) Menu.buildFromTemplate(items).popup({ window: window() });
   }

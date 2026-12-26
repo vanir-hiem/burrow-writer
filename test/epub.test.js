@@ -38,3 +38,8 @@ test('characters an ebook may not contain are left out instead of breaking it', 
   const z = open({ title: 'T\u0001', author: '', chapters: [{ title: 'A\u000b', scenes: [parse('x\u0002y \ud800 \u{1F30A}')] }] });
   assert.match(z.text('OEBPS/chapter-1.xhtml'), /<h2>A<\/h2><p>xy {2}\u{1F30A}<\/p>/u); assert.match(z.text('OEBPS/book.opf'), /<dc:title>T<\/dc:title>/);
 });
+test('blank names get a plain one, since readers refuse an empty title', () => {
+  const z = open({ title: ' \u0001', author: ' ', chapters: [{ title: '   ', scenes: [parse('x')] }] }), opf = z.text('OEBPS/book.opf');
+  assert.match(opf, /<dc:title>Untitled novel</); assert.doesNotMatch(opf, /dc:creator/);
+  assert.match(z.text('OEBPS/nav.xhtml'), />Untitled chapter<\/a>/); assert.match(z.text('OEBPS/chapter-1.xhtml'), /<title>Untitled chapter</);
+});

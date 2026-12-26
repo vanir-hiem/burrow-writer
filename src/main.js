@@ -6,6 +6,9 @@ const { createShell } = require('./shell');
 
 // BURROW_USER_DATA and BURROW_DOCUMENTS point the app at other folders (tests, demos).
 app.setPath('userData', process.env.BURROW_USER_DATA || path.join(app.getPath('appData'), 'burrow-writer'));
+// Since Electron 41 a book shows no spelling marks until something is typed, so that websites can't guess at someone's dictionary.
+// This app only ever shows its own page, so it checks right away. If the switch goes away, the spelling check in tools/e2e fails.
+app.commandLine.appendSwitch('enable-features', 'UnrestrictSpellingAndGrammarForTesting');
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 let win = null, writer, mayClose = false, closing = false;

@@ -6,7 +6,7 @@ const path = require('path');
 
 const dir = path.dirname(process.env.BURROW_USER_DATA);
 const picks = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'picks.json'), 'utf8')); } catch { return {}; } };
-dialog.showOpenDialog = async () => ({ filePaths: picks().open ? [picks().open] : [] });
+dialog.showOpenDialog = async (_w, o) => (fs.writeFileSync(path.join(dir, 'asked.json'), JSON.stringify(o)), { filePaths: picks().open ? [picks().open] : [] });
 dialog.showSaveDialog = async () => ({ filePath: picks().save });
 shell.openPath = async (f) => { fs.writeFileSync(path.join(dir, 'opened.txt'), f); return ''; };
 Menu.prototype.popup = function popup() {

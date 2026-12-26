@@ -1,6 +1,6 @@
 # Burrow Writer
 
-Novel-writing app (Electron 33, plain JS, no build step for `src/`). Part of the Burrow Suite.
+Novel-writing app (Electron 45, plain JS, no build step for `src/`). Part of the Burrow Suite.
 Public repo: never add personal details (names, addresses, emails, folder paths, hostnames).
 
 - Run: `npm install`, `npm start`. `BURROW_USER_DATA=<folder>` and `BURROW_DOCUMENTS=<folder>` use throwaway folders. Never test on real books.
@@ -16,6 +16,11 @@ Public repo: never add personal details (names, addresses, emails, folder paths,
   Plain elements are styled in `@layer base`, below the parts. Anything someone writes on carries `data-bu-still`.
 - An app that hosts the screens sets their look with `tell('look', { skin, theme, magnetic, colour, calm })` once the page has loaded, and again when it changes. Older hosts may still send `wave` and `ripple`: they are ignored.
 - `vendor/prosemirror.js` is generated: see `tools/prosemirror/README.md`.
+
+## Electron
+- Burrow Owner still runs these screens on Electron 33, so `src/` has to work on both. To run the checks on another version: `ELECTRON_OVERRIDE_DIST_PATH=<its dist folder> node tools/e2e/run.js`.
+- Before moving to Electron 46: burrow-core's `electronCipher` uses `safeStorage` calls that are removed there.
+- After any Electron move, run every end-to-end check: 45 broke the right-click menu and spelling while all the unit tests passed.
 
 ## Rules
 - Users never meet AI: no AI features, no MCP, no "smart" anything. Nothing they write leaves the computer. The daily version check, and the download when they press Update, are the only web calls.

@@ -250,20 +250,23 @@ const checks = {
     await a.click('[data-a=books]'); await a.until("document.querySelector('[data-a=import]')"); picks(a, { open: path.join(out, 'ms.docx') }); await a.click('[data-a=import]'); await a.until("document.querySelector('#ed p')&&document.querySelector('#tree')");
     assert.deepEqual(await a.js("[...document.querySelectorAll('#tree h3 span')].map(e=>e.textContent)"), ['The steeple', 'Main Street', 'High water']); assert.equal(await a.js("document.querySelector('#ed em').textContent"), 'top');
     assert.equal(fs.readdirSync(a.books).length, 2);
+    picks(a, {}); await a.click('[data-a=books]'); await a.until("document.querySelector('[data-a=import]')"); await a.click('[data-a=import]'); await wait(300); assert.equal(JSON.parse(read(path.join(a.dir, 'asked.json'))).defaultPath, out, 'starts in the folder used last');
   },
 
   async 'spelling marks a wrong word, suggests, and learns'(open) {
     const a = await open(); await newBook(a, 'Spell'); await a.type('The huose of Harroway stood.'); await wait(1200);
-    const menuAt = async (word) => {
-      const [x, y] = await a.js(`(()=>{const w=document.createTreeWalker(document.querySelector('#ed'),4);let n;while(n=w.nextNode()){const k=n.data.indexOf(${JSON.stringify(word)});if(k>=0){const r=document.createRange();r.setStart(n,k+2);r.setEnd(n,k+3);const b=r.getBoundingClientRect();return[b.x,b.y+b.height/2]}}})()`);
+    const menuAt = async (word, w = a) => {
+      const [x, y] = await w.js(`(()=>{const t=document.createTreeWalker(document.querySelector('#ed'),4);let n;while(n=t.nextNode()){const k=n.data.indexOf(${JSON.stringify(word)});if(k>=0){const r=document.createRange();r.setStart(n,k+2);r.setEnd(n,k+3);const b=r.getBoundingClientRect();return[b.x,b.y+b.height/2]}}})()`);
       const f = path.join(a.dir, 'menu.json'); fs.rmSync(f, { force: true });
-      for (const type of ['mousePressed', 'mouseReleased']) await a.send('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
+      for (const type of ['mousePressed', 'mouseReleased']) await w.send('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
       for (let k = 0; k < 60 && !fs.existsSync(f); k++) await wait(50); return JSON.parse(read(f));
     };
     await shot(a, 'spelling');
     assert.ok((await menuAt('huose')).includes('house')); const m = await menuAt('Harroway'); assert.ok(m.some(l => l?.startsWith('Add “Harroway”')), JSON.stringify(m));
     picks(a, { menu: 'Add “' }); await menuAt('Harroway'); await wait(1500); picks(a, {}); assert.ok(!(await menuAt('Harroway')).some(l => l?.startsWith('Add')), 'learned');
     picks(a, { menu: 'house' }); await menuAt('huose'); await a.until("document.querySelector('#ed').innerText.includes('The house of')");
+    await a.js("document.querySelector('#ed .ProseMirror').focus()"); await a.key('End', 2); await a.type('\nA wrogn turn.'); await a.until("document.querySelector('#stat .r')?.textContent==='Saved'"); assert.equal(await a.close(), true);
+    const b = await open({ dir: a.dir }); await b.until("document.querySelector('[data-b]')"); await b.click('[data-b]'); await b.until("document.querySelector('#ed .ProseMirror')?.innerText.includes('wrogn')"); await wait(1500); assert.ok((await menuAt('wrogn', b)).includes('wrong'), 'a book just opened shows its marks');
   },
 
   async 'an update saves the book, starts the installer once and closes the app; a bad download does neither'(open) {

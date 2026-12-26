@@ -542,7 +542,7 @@
       await openBook(r.id);
       const what = r.script ? `a ${WHAT[r.script][1].toLowerCase()}` : r.chapters === 1 ? '1 chapter' : `${r.chapters} chapters`;
       if (r.paper) {
-        const more = [...(r.foot ? ['Its footnotes are kept in a note, under Notes, called “Footnotes from the original”.'] : []), ...(r.left.length ? [`Left out: ${r.left.join(', ')}.`] : [])];
+        const more = [...(r.foot ? ['Its footnotes are in a note, under Notes, called “Footnotes from the original”. Where each one was, the text says [note 1], [note 2] and so on.'] : []), ...(r.left.length ? [`Left out: ${r.left.join(', ')}.`] : [])];
         await ask({ title: 'Brought in as a school paper', body: `<p>Citations came in as ordinary text. Add your sources and cite them again, and the paper formats itself. If your name, the title or a list of sources is in the text, take it out: the page adds its own.</p>${more.map(t => `<p>${esc(t)}</p>`).join('')}<p>Your original file hasn’t changed.</p>`, actions: [['ok', 'Got it']] });
       } else if (r.left.length) await ask({ title: 'Brought in, with a few things left out', body: `<p>${r.script ? 'Every spoken and described word is here.' : 'Burrow Writer keeps text, headings, bold, italics and breaks.'} Left out: ${esc(r.left.join(', '))}. Your original file hasn’t changed.</p>`, actions: [['ok', 'Got it']] });
       else toast(`Brought in ${what}. Your original file hasn’t changed.`);
@@ -607,7 +607,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
     moved();
   }
   async function compare(k) {
-    tally(); const s = cur(), n = S.snaps[k], split = (t) => (isPaper() ? ES.parse(t).map(ES.text) : isScript() ? SC.read(t).lines.map(SC.text) : MD.parse(t).map(b => (b.type === 'break' ? '* * *' : MD.text(b)))), a = split(n.text), z = split(S.texts[s.id]);
+    tally(); const s = cur(), n = S.snaps[k], split = (t) => (isPaper() ? ES.parse(t).map(b => b.runs.map(r => (r.c ? `[${S.book.sources.find(x => x.id === r.c.id)?.title || 'source'}${r.c.p && `, ${r.c.p}`}]` : r.t)).join('')) : isScript() ? SC.read(t).lines.map(SC.text) : MD.parse(t).map(b => (b.type === 'break' ? '* * *' : MD.text(b)))), a = split(n.text), z = split(S.texts[s.id]);
     const col = (x, y) => x.map(p => `<p class="${y.includes(p) ? '' : 'new'}">${esc(p)}</p>`).join('');
     const r = await ask({ title: n.name, wide: true, body: `<p class="mute">Highlighted paragraphs differ between the two.</p><div class="cmp"><div tabindex="0"><h3>Snapshot</h3>${col(a, z)}</div><div tabindex="0"><h3>Now</h3>${col(z, a)}</div></div>`, actions: [['', 'Keep what I have'], ['back', 'Go back to this snapshot']] });
     if (r.action !== 'back') return;

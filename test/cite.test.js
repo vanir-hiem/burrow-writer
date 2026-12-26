@@ -53,3 +53,18 @@ test('library files: several records, editors, a book, dashes in dates and odd l
 test('a source edited by hand is made safe', () => {
   assert.deepEqual(C.source({ type: 'x', title: 5, y: 2001, m: 40, authors: [null, { l: 'A' }], notes: 'no', junk: 1 }, 'q'), { id: 'q', type: 'web', authors: [{ f: '', l: 'A' }], title: '5', y: '2001', notes: [] });
 });
+const src = (id, type, names, title, y, more) => ({ id, type, authors: names.map(n => { const [l, f = ''] = n.split(', '); return { l, f }; }), title, y, ...more }), cite = (style, list) => { const p = C.paper(style, list, list.map(s => ({ id: s.id }))); return { text: p.text.map(flat), list: p.list.map(e => flat(e.runs)), notes: p.notes.map(flat) }; };
+test('two people with one surname, and long lists that begin alike', () => {
+  const two = [src('a', 'book', ['Smith, Ann'], 'One', '2020'), src('b', 'book', ['Smith, Bob'], 'Two', '2020')]; assert.deepEqual(cite('mla', two).text, ['(A. Smith)', '(B. Smith)']); assert.deepEqual(cite('apa', two).text, ['(A. Smith, 2020)', '(B. Smith, 2020)']);
+  const long = [src('a', 'book', ['Lee, A', 'Kim, B', 'Ng, C', 'Orr, D'], 'One', '2020'), src('b', 'book', ['Lee, A', 'Ray, B', 'Fox, C'], 'Two', '2020')]; assert.deepEqual(cite('apa', long).text, ['(Lee, Kim, et al., 2020)', '(Lee, Ray, & Fox, 2020)']); assert.deepEqual(cite('mla', long).text, ['(Lee et al., _One_)', '(Lee et al., _Two_)']);
+});
+test('the order of the list, and one author twice', () => {
+  const l = [src('a', 'web', ['Smith, Ann'], 'Zed', '2020', { m: 3, d: '1' }), src('b', 'web', ['Smith, Ann'], 'Alpha', '2020', { m: 4, d: '1' }), src('c', 'web', ['Smith, Ann'], 'No date'), src('d', 'web', ['Smith, Ann'], 'Old', '2019')];
+  assert.deepEqual(cite('apa', l).list.map(x => /\((.*?)\)/.exec(x)[1]), ['n.d.', '2019', '2020a, March 1', '2020b, April 1']); assert.deepEqual(cite('mla', l.slice(0, 2)).list, ['Smith, Ann. “Alpha.” 1 Apr. 2020.', '---. “Zed.” 1 Mar. 2020.']);
+});
+test('odd titles, editors and gaps', () => {
+  const g = src('a', 'journal', ['Lam, Mei'], 'The “green light” in Gatsby', '2020', { inside: 'J', no: '3', pages: '1-2', doi: 'doi:10.1/x' }); assert.match(cite('mla', [g]).list[0], /“The ‘Green Light’ in Gatsby\.”/); assert.match(cite('apa', [g]).list[0], /_J_, \(3\), 1–2\. https:\/\/doi\.org\/10\.1\/x/);
+  assert.match(cite('mla', [{ ...g, title: 'On “light”' }]).list[0], /“On ‘Light\.’”/); const again = C.paper('chicago', [g], [{ id: 'a' }, { id: 'a' }]).notes.map(flat); assert.equal(again[1], 'Lam, “‘Green Light’ in Gatsby.”'.replace('‘Green Light’ in Gatsby', C.titleCase('‘green light’ in Gatsby')));
+  assert.deepEqual(C.paper('chicago', [src('w', 'web', [], 'Bare page')], [{ id: 'w' }, { id: 'w' }]).notes.map(flat), ['“Bare Page.”', '“Bare Page.”']);
+  const ch = src('c', 'chapter', ['Lam, Mei'], 'X', '2001', { inside: 'Big', editors: 'Jane Doe & John Roe', pages: '5' }); assert.match(cite('apa', [ch]).list[0], /In J\. Doe & J\. Roe \(Eds\.\), _Big_ \(p\. 5\)/);
+});

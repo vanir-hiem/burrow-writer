@@ -1,6 +1,6 @@
 'use strict';
 // Word files. read(buffer) -> { title, author, blocks, left }; write(book, look) -> buffer.
-// Reads what a novel needs (headings, paragraphs, bold, italic, breaks) and says in `left` what it had to leave out. foot: the words of its footnotes.
+// Reads what a novel needs (headings, paragraphs, bold, italic, breaks) and says in `left` what it had to leave out. foot: the words of its footnotes and endnotes, in order; marks: [note 1] and so on where each one was.
 const zip = require('./zip');
 const { normalize, text, countText } = require('../engine/markdown');
 const SC = require('../engine/script');
@@ -30,14 +30,14 @@ function styleMap(xml) {
   };
 }
 
-function read(buf) {
+function read(buf, { marks = false } = {}) {
   if (buf.length > 3 && buf.readUInt32BE(0) === 0xd0cf11e0) throw new Error('This is an older Word file (.doc). Open it in Word, choose Save As, pick “Word Document (.docx)”, then bring that in.');
   const z = zip.read(buf), part = (n) => z.get(n)?.toString('utf8') || '';
   const xml = part('word/document.xml');
   if (!xml) throw new Error('This is not a Word document.');
   const style = styleMap(part('word/styles.xml')), core = part('docProps/core.xml');
   const prop = (n) => plain((new RegExp(`<${n}\\b[^>]*>([^<]*)</${n}>`).exec(core) || [])[1] || '').trim();
-  const blocks = [], foot = [...part('word/footnotes.xml').matchAll(/<w:footnote\b([^>]*)>([^]*?)<\/w:footnote>/g)].filter(([, tag]) => !attr(tag, 'w:type')).map(([, , b]) => plain([...b.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<\/w:p>|<w:tab\/>/g)].map(m => m[1] ?? ' ').join('')).replace(/\s+/g, ' ').replace(/^[.\s]+/, '').trim()).filter(Boolean), left = { footnote: 0, picture: 0, table: 0, 'text box': 0 }; let title = '';
+  const blocks = [], foot = [], notes = new Map(['foot', 'end'].flatMap(k => [...part(`word/${k}notes.xml`).matchAll(/<w:(?:foot|end)note\b([^>]*)>([^]*?)<\/w:(?:foot|end)note>/g)].map(([, tag, body]) => [k + attr(tag, 'w:id'), plain([...body.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<\/w:p>|<w:tab\/>/g)].map(m => m[1] ?? ' ').join('')).replace(/\s+/g, ' ').replace(/^[.\s]+/, '').trim()]))), left = { footnote: 0, picture: 0, table: 0, 'text box': 0 }; let title = '';
   let p = null, r = null, inPPr = false, inT = false, skip = 0;
   const SKIP = /^(?:w:del|w:moveFrom|mc:Fallback|w:txbxContent|w:pict|w:object)$/;
 
@@ -73,7 +73,7 @@ function read(buf) {
       case 'w:br': if (!['page', 'column'].includes(attr(tag, 'w:type'))) put('\n'); break;
       case 'w:cr': put('\n'); break;
       case 'w:noBreakHyphen': put('-'); break;
-      case 'w:footnoteReference': case 'w:endnoteReference': left.footnote++; break;
+      case 'w:footnoteReference': case 'w:endnoteReference': left.footnote++; foot.push(notes.get((name === 'w:footnoteReference' ? 'foot' : 'end') + attr(tag, 'w:id')) || ''); if (marks) put(` [note ${foot.length}]`); break;
       case 'w:drawing': if (!close) left.picture++; break;
       case 'w:tbl': if (!close) left.table++; break;
       default:

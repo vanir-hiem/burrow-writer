@@ -24,10 +24,12 @@
   }
   // Joined with a full stop, unless it already ends in one.
   const stop = (s) => (s && !/[.?!][”\u0002]*$/.test(s) ? `${s}.` : s);
-  const quote = (s, end) => (s ? `“${s}${/[?!]$/.test(s) ? '' : end}”` : '');
+  // A title in quotation marks. Marks inside it become single ones, and what ends it goes inside them all.
+  const single = (s) => s.replace(/“|"(?=[\p{L}\p{N}])/gu, '‘').replace(/[”"]/g, '’');
+  const quote = (s, end) => { if (!s) return ''; const z = /[”"]$/.test(s) ? '’' : '', t = single(z ? s.slice(0, -1) : s); return `“${t}${/[?!]$/.test(t) ? '' : end}${z}”`; };
   const list = (parts, sep = ', ') => parts.filter(Boolean).join(sep);
   const dash = (p) => (p || '').replace(/\s*[-–]\s*/g, '–'), hyphen = (p) => (p || '').replace(/\s*[-–]\s*/g, '-');
-  const doi = (s) => (s.doi ? `https://doi.org/${s.doi.replace(/^(https?:\/\/)?(dx\.)?doi\.org\//, '')}` : '');
+  const doi = (s) => (s.doi ? `https://doi.org/${s.doi.replace(/^(?:(https?:\/\/)?(dx\.)?doi\.org\/|doi:\s*)/i, '')}` : '');
   const first = (a) => list([a.f, a.l], ' '), last = (a) => list([a.l, a.f]), initials = (f) => f.split(/[\s.]+/).filter(Boolean).map(x => x.split('-').map(y => `${y[0]}.`).join('-')).join(' ');
   const who = (s) => (s.authors || []).filter(a => a.l || a.f);
   const and = (l, w = 'and') => (l.length < 3 ? l.join(` ${w} `) : `${l.slice(0, -1).join(', ')}, ${w} ${l.at(-1)}`);
@@ -41,8 +43,8 @@
     chicago(l) { const n = l.map((a, i) => (i ? first(a) : last(a))); return n.length > 6 ? `${n.slice(0, 3).join(', ')}, et al` : n.length < 2 ? n[0] || '' : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`; },
   };
   const LIST = {
-    mla(s) {
-      const t = titleCase(s.title), site = titleCase(s.inside), w = stop(NAMES.mla(who(s))), date = list([s.d, s.m && SHORT[s.m - 1], s.y], ' '), pp = s.pages ? `${/[-–,]/.test(s.pages) ? 'pp.' : 'p.'} ${hyphen(s.pages)}` : '', at = doi(s) || (s.url || '').replace(/^https?:\/\//, '');
+    mla(s, letter, again) { // again: the entry before has the same author
+      const t = titleCase(s.title), site = titleCase(s.inside), w = again ? '---.' : stop(NAMES.mla(who(s))), date = list([s.d, s.m && SHORT[s.m - 1], s.y], ' '), pp = s.pages ? `${/[-–,]/.test(s.pages) ? 'pp.' : 'p.'} ${hyphen(s.pages)}` : '', at = doi(s) || (s.url || '').replace(/^https?:\/\//, '');
       if (s.type === 'book') return list([w, stop(it(t)), stop(list([s.publisher, s.y]))], ' ');
       if (s.type === 'chapter') return list([w, quote(t, '.'), stop(list([it(site), s.editors && `edited by ${s.editors}`, s.publisher, s.y, pp]))], ' ');
       if (s.type === 'journal') return list([w, quote(t, '.'), stop(list([it(site), s.vol && `vol. ${s.vol}`, s.no && `no. ${s.no}`, date, pp, !s.db && at])), s.db && stop(list([it(s.db), at]))], ' ');
@@ -53,8 +55,8 @@
       const w = NAMES.apa(who(s)), date = `(${s.y ? `${s.y}${letter}${s.m && !['book', 'chapter', 'journal'].includes(s.type) ? `, ${list([MONTHS[s.m - 1], s.d], ' ')}` : ''}` : `n.d.${letter && `-${letter}`}`}).`, end = doi(s) || s.url || '';
       const own = ['book', 'web', 'video'].includes(s.type), t = stop(own ? it(s.title) + (s.type === 'video' ? ' [Video]' : '') : s.title), head = w ? [stop(w), date, t] : [t, date];
       if (s.type === 'book') return list([...head, stop(s.publisher), end], ' ');
-      if (s.type === 'chapter') { const eds = (s.editors || '').split(/,? and |, /).filter(Boolean).map(e => { const p = e.trim().split(' '); return list([initials(p.slice(0, -1).join(' ')), p.at(-1)], ' '); }); return list([...head, stop(`In ${list([eds.length && `${and(eds, '&')} (Ed${eds.length > 1 ? 's' : ''}.)`, `${it(s.inside)}${s.pages ? ` (pp. ${dash(s.pages)})` : ''}`])}`), stop(s.publisher)], ' '); }
-      if (s.type === 'journal') return list([...head, stop(list([it(titleCase(s.inside)), s.vol && it(s.vol) + (s.no ? `(${s.no})` : ''), dash(s.pages)])), end], ' ');
+      if (s.type === 'chapter') { const eds = (s.editors || '').split(/,? (?:and|&) |, /).filter(Boolean).map(e => { const p = e.trim().split(' '); return list([initials(p.slice(0, -1).join(' ')), p.at(-1)], ' '); }); return list([...head, stop(`In ${list([eds.length && `${and(eds, '&')} (Ed${eds.length > 1 ? 's' : ''}.)`, `${it(s.inside)}${s.pages ? ` (${/[-–,]/.test(s.pages) ? 'pp.' : 'p.'} ${dash(s.pages)})` : ''}`])}`), stop(s.publisher)], ' '); }
+      if (s.type === 'journal') return list([...head, stop(list([it(titleCase(s.inside)), (s.vol ? it(s.vol) : '') + (s.no ? `(${s.no})` : ''), dash(s.pages)])), end], ' ');
       const site = titleCase(s.inside); return list([...head, site && site !== w && stop(s.type === 'news' ? list([it(site), dash(s.pages)]) : site), end], ' ');
     },
     chicago(s) {
@@ -66,44 +68,56 @@
       return list([w, quote(t, '.'), stop(list([s.type === 'news' ? it(site) : site === first(who(s)[0] || {}) ? '' : site, date])), end], ' ');
     },
   };
-  const short = (s) => { const t = titleCase(s.title).split(/[:?]/)[0].replace(/^(?:the|an?) /i, '').split(' '); return t.slice(0, 4).join(' ').replace(/[,;]$/, '').replace(/ (?:\p{Ll}+)$/u, ''); };
-  const named = (s) => (['book'].includes(s.type) ? it(short(s)) : `“${short(s)}”`);
+  const short = (s) => { const t = titleCase(s.title).split(/[:?]/)[0].replace(/^(?:the|an?) /i, '').split(' '), x = t.slice(0, 4).join(' ').replace(/[,;]$/, '').replace(/ (?:\p{Ll}+)$/u, ''); return (x.match(/[“”"]/g) || []).length % 2 ? x.replace(/[“”"]/g, '') : x; };
+  const named = (s) => (['book'].includes(s.type) ? it(short(s)) : quote(short(s), ''));
   // The full footnote, and the short one for every time after the first.
   function note(s, page, again) {
     const l = who(s), t = titleCase(s.title), site = titleCase(s.inside), w = l.length > 2 ? `${first(l[0])} et al.` : l.map(first).join(' and '), p = dash(page), date = list([list([s.m && MONTHS[s.m - 1], s.m && s.d], ' '), s.y]), end = doi(s) || s.url || '';
-    const q = (x) => quote(x, ',');
-    if (again) return stop(list([l.length > 2 ? `${l[0].l} et al.` : l.map(a => a.l).join(' and '), s.type === 'book' ? list([it(short(s)), p]) : p ? `${q(short(s))} ${p}` : `“${short(s)}”`]));
+    const q = (x) => quote(x, ','), then = (x, rest) => (rest ? `${q(x)} ${rest}` : quote(x, '.')); // a full stop when nothing follows the title
+    if (again) return stop(list([l.length > 2 ? `${l[0].l} et al.` : l.map(a => a.l).join(' and '), s.type === 'book' ? list([it(short(s)), p]) : then(short(s), p)]));
     if (s.type === 'book') return stop(list([w, list([it(t), `(${list([s.publisher, s.y])})`], ' ') + (p ? `, ${p}` : '')]));
     if (s.type === 'chapter') return stop(list([w, `${q(t)} in ${list([it(site), s.editors && `ed. ${s.editors}`])} (${list([s.publisher, s.y])})${p ? `, ${p}` : ''}`]));
-    if (s.type === 'journal') return stop(list([w, `${q(t)} ${it(site)}${s.vol ? ` ${s.vol}` : ''}${s.no ? `, no. ${s.no}` : ''}${s.y ? ` (${s.y})` : ''}${p ? `: ${p}` : ''}`, end]));
-    if (s.type === 'video') return stop(`${q(t)} ${list([date && `posted ${date}`, w && `by ${w}`, site, end])}`);
-    return stop(list([w, `${q(t)} ${list([s.type === 'news' ? it(site) : site === w ? '' : site, date, end])}`]));
+    if (s.type === 'journal') return stop(list([w, then(t, list([`${it(site)}${s.vol ? ` ${s.vol}` : ''}${s.no ? `, no. ${s.no}` : ''}${s.y ? ` (${s.y})` : ''}${p ? `: ${p}` : ''}`.trim(), end]))]));
+    if (s.type === 'video') return stop(then(t, list([date && `posted ${date}`, w && `by ${w}`, site, end])));
+    return stop(list([w, then(t, list([s.type === 'news' ? it(site) : site === w ? '' : site, date, end]))]));
   }
 
   // A place in a source: a page number gets its p. or pp. where the style wants one; anything else (para. 4, 1:15) stays as typed.
   const place = (p, style) => (style !== 'apa' || !/^(?:\d+(?:\s*[-–,]\s*\d+)*|[ivxlc]+(?:\s*[-–]\s*[ivxlc]+)?)$/i.test(p) ? (style === 'mla' ? hyphen(p) : dash(p)) : `${/[-–,]/.test(p) ? 'pp.' : 'p.'} ${dash(p)}`);
+  // The author as brackets name them. A first name's initial tells two people with one surname apart, and APA adds names until two long lists differ.
+  function inText(s, all, style) {
+    const l = who(s); if (!l.length) return '';
+    const twins = all.filter(o => o !== s && who(o)[0]?.l === l[0].l && who(o)[0].f && l[0].f && who(o)[0].f !== l[0].f), lead = twins.length ? `${twins.some(o => initials(who(o)[0].f) === initials(l[0].f)) ? l[0].f : initials(l[0].f)} ` : '', n = [lead + l[0].l, ...l.slice(1).map(a => a.l)];
+    if (n.length < 3) return n.join(style === 'apa' ? ' & ' : ' and ');
+    let k = 1;
+    if (style === 'apa') for (const o of all) { const m = who(o).map(a => a.l), names = l.map(a => a.l); if (o === s || m.length < 3 || (o.y || '') !== (s.y || '') || m.join(';') === names.join(';')) continue; let c = 0; while (c < names.length && m[c] === names[c]) c++; k = Math.max(k, c + 1); }
+    return k === 1 ? `${n[0]} et al.` : k >= n.length - 1 ? and(n, '&') : `${n.slice(0, k).join(', ')}, et al.`;
+  }
   // Everything a paper needs from its sources and the citations in it, in order:
   // [{ id, p: page, named: the sentence already names the author, joins: directly after another one, so the two share brackets or a note }].
   function paper(style, sources, cites) {
     const by = new Map(sources.map(s => [s.id, s])), used = [...new Set(cites.map(c => c.id))].map(id => by.get(id)).filter(Boolean), plain = (x) => x.replace(/[\u0001\u0002“”]/g, '').replace(/^(?:the|an?) /i, '');
-    const key = (s) => plain(LIST[style](s)).toLowerCase(), order = [...used].sort((a, b) => key(a).localeCompare(key(b)));
+    // By author, then (APA) oldest first with no date before all, then title. A source with no author, or a video in MLA and Chicago, goes by its title.
+    const by1 = (s) => (style !== 'apa' && s.type === 'video' ? '' : NAMES[style](who(s))), title = (s) => plain(s.title || '').toLowerCase(), key = (s) => [by1(s).toLowerCase() || title(s), ...(style === 'apa' ? [s.y || '', String(s.y && s.m || 0).padStart(2, '0'), String(s.y && s.d || 0).padStart(2, '0')] : []), title(s)];
+    const order = used.map(s => [key(s), s]).sort(([a], [b]) => { for (let k = 0; k < a.length; k++) { const d = a[k].localeCompare(b[k]); if (d) return d; } return 0; }).map(([, s]) => s);
     const sig = (s) => who(s).map(last).join(';') || s.title, letters = new Map();
-    for (const s of order) { const same = order.filter(o => sig(o) === sig(s) && (o.y || '') === (s.y || '')); if (same.length > 1) letters.set(s.id, 'abcdefghij'[same.indexOf(s)]); }
+    for (const s of order) { const same = order.filter(o => sig(o) === sig(s) && (o.y || '') === (s.y || '')); if (same.length > 1) letters.set(s.id, String.fromCharCode(97 + same.indexOf(s))); }
+    const called = new Map(used.map(s => [s.id, inText(s, used, style)]));
     const seen = new Set(), notes = [];
     const text = cites.map(c => {
       const s = by.get(c.id); if (!s) return '(source removed)';
-      const l = who(s), w = l.length > 2 ? `${l[0].l} et al.` : l.map(a => a.l).join(style === 'apa' ? ' & ' : ' and '), p = c.p ? place(c.p, style) : '';
+      const w = called.get(s.id), p = c.p ? place(c.p, style) : '';
       if (style === 'chicago') {
         const n = note(s, c.p, seen.has(s.id)); seen.add(s.id);
-        if (c.joins && notes.length) { notes.push(`${notes.pop().replace(/\.$/, '')}; ${n}`); return ''; }
+        if (c.joins && notes.length) { notes.push(`${notes.pop().replace(/\.(’?”)?$/, '$1')}; ${n}`); return ''; }
         notes.push(n); return String(notes.length);
       }
       if (style === 'apa') return `(${list([!c.named && (w || (s.type === 'book' || s.type === 'web' ? it(short(s)) : named(s))), s.y ? s.y + (letters.get(s.id) || '') : `n.d.${letters.has(s.id) ? `-${letters.get(s.id)}` : ''}`, p])})`;
-      const many = l.length && order.filter(o => sig(o) === sig(s)).length > 1, inner = list([list([!c.named && w, (many || (!w && !c.named)) && named(s)]), p], ' ');
+      const many = w && used.filter(o => called.get(o.id) === w).length > 1, inner = list([list([!c.named && w, (many || (!w && !c.named)) && named(s)]), p], ' ');
       return inner ? `(${inner})` : '';
     });
     if (style !== 'chicago') cites.forEach((c, i) => { if (c.joins && text[i] && text[i - 1]?.endsWith(')') && text[i][0] === '(') { text[i - 1] = `${text[i - 1].slice(0, -1)};`; text[i] = text[i].slice(1); } });
-    return { text: text.map(runs), notes: notes.map(runs), list: order.map(s => ({ id: s.id, runs: runs(LIST[style](s, letters.get(s.id))) })) };
+    return { text: text.map(runs), notes: notes.map(runs), list: order.map((s, k) => ({ id: s.id, runs: runs(LIST[style](s, letters.get(s.id), !!by1(s) && k > 0 && by1(order[k - 1]) === by1(s))) })) };
   }
   const entry = (style, s) => runs(LIST[style](s));
   // What a reader would need to find it again and isn't there. Some sources really have no author or date, so these are only pointed out.

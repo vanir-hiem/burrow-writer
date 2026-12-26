@@ -53,7 +53,7 @@ test('a paper goes to Word with headings, footnotes and page numbers of Word’s
 test('a Word file comes in as a paper: headings, long quotations, and footnotes as a note', async () => {
   const a = app(), { id } = await paper(a, 'chicago'); a.picks.save = path.join(a.dir, 'x.docx'); await a.host.invoke('export', { id, format: 'word' }); a.picks.open = a.picks.save;
   const r = await a.host.invoke('import', { kind: 'paper' }), b = await a.host.invoke('open', { id: r.id }), t = Object.values(b.texts)[0];
-  assert.deepEqual([r.paper, r.foot, r.left, b.book.kind, b.book.title, b.book.author], [true, 3, [], 'paper', 'Lake', 'Ada Quill']); assert.match(t, /^# Water$/m); assert.match(t, /^> Long & slow\.$/m); assert.match(b.notes[0].text, /^1\. Hilary Mantel/); assert.match(b.book.log[0].at[0], /Brought in from x/);
+  assert.deepEqual([r.paper, r.foot, r.left, b.book.kind, b.book.title, b.book.author], [true, 3, [], 'paper', 'Lake', 'Ada Quill']); assert.match(t, /^# Water$/m); assert.match(t, /^> Long & slow\. \[note 3\]$/m); assert.match(b.notes[0].text, /^1\. Hilary Mantel/); assert.match(t, /It “rose.” \[note 1\] Again\. \[note 2\]/); assert.doesNotMatch(t, /\*Long/); assert.match(b.book.log[0].at[0], /Brought in from x/);
   const n = await a.host.invoke('import', {}); assert.ok(!n.paper && n.chapters); // without asking for a paper, it is a novel as before
   a.picks.open = path.join(a.dir, 'm.md'); fs.writeFileSync(a.picks.open, '# My title\n\n## Part\n\n### Sub\n\n> Q\n\nText.\n'); const k = await a.host.invoke('open', { id: (await a.host.invoke('import', { kind: 'paper' })).id });
   assert.equal(k.book.title, 'My title'); assert.equal(Object.values(k.texts)[0], '# Part\n\n## Sub\n\n> Q\n\nText.\n');

@@ -139,12 +139,13 @@
     }
 
     // ---- citing ----
+    const spot = () => { const { $to, to } = pm().selection; return $to.parent.isTextblock ? $to : P.TextSelection.near(pm().doc.resolve(to), -1).$to; }; // even with the whole paper selected
     const pageOf = (t) => t.replace(/[\]\n]/g, '').trim().replace(/^pp?\.?\s*(?=\d)/i, '').slice(0, 40);
     // at: where the citation being changed is.
     async function cite(at = null) {
       if (app.view !== 'write') turnTo('write');
       if (!SRC().length) { toast('Add the source first. Then you can cite it.'); addSource(); return; }
-      const book = S(), old = at === null ? null : pm().doc.nodeAt(at)?.attrs, now = old && srcOf(old.id) ? old : { p: old?.p || '', named: !!old?.named, id: SRC()[0].id }, before = old ? at : pm().selection.to;
+      const book = S(), old = at === null ? null : pm().doc.nodeAt(at)?.attrs, now = old && srcOf(old.id) ? old : { p: old?.p || '', named: !!old?.named, id: SRC()[0].id }, before = old ? at : spot().pos;
       const preview = (v) => {
         const k = cites.filter(c => c.pos < before).length, l = C.paper(style(), SRC(), [...cites.slice(0, k), v, ...cites.slice(old ? k + 1 : k).map(c => ({ ...c, joins: false }))]), t = l.text[k];
         return style() === 'chicago' ? `A footnote: ${inline(l.notes[t[0]?.t - 1] || [])}` : inline(t) || 'Nothing is needed here: your sentence already names the author, and there is no page number.';
@@ -156,15 +157,15 @@
       if (S() !== book || !r.action) { sv?.focus(); return; } if (r.action === 'new') { addSource(); return; }
       const v = N.cite.create({ id: r.src, p: pageOf(r.p), named: !!r.named }), tr = pm().tr;
       if (old) { if (pm().doc.nodeAt(at)?.type !== N.cite) return; if (r.action === 'rm') tr.delete(at - (pm().doc.textBetween(Math.max(0, at - 1), at, '\n', '\uFFFC') === ' ' ? 1 : 0), at + 1); else tr.replaceWith(at, at + 1, v); } else {
-        let a = pm().selection.to; const { $to } = pm().selection, one = (k) => (k > $to.start() ? pm().doc.textBetween(k - 1, k, '\n', '\uFFFC') : '');
+        const $to = spot(); let a = $to.pos; const one = (k) => (k > $to.start() ? pm().doc.textBetween(k - 1, k, '\n', '\uFFFC') : '');
         if ($to.parent.type === N.para && /[.,;]/.test(one(a))) a--; // the citation belongs inside the sentence, and Chicago moves it out again
-        tr.insert(a, /^[\s(]?$/.test(one(a)) ? v : [schema.text(' '), v]).setSelection(P.TextSelection.create(tr.doc, tr.mapping.map(pm().selection.to)));
+        tr.insert(a, /^[\s(]?$/.test(one(a)) ? v : [schema.text(' '), v]).setSelection(P.TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
       }
       dispatch(tr); sv?.focus();
     }
     // A kept quotation goes in with its marks and its citation, or on its own if the style wants that.
     function putIn(s, n) {
-      const words = n.t.trim().replace(/\s+/g, ' ').replace(/^[“"]([^“”"]*)[”"]$/, '$1'), long = words.split(' ').length >= LONG[style()][0], v = N.cite.create({ id: s.id, p: pageOf(n.p) }), { $to } = pm().selection, tr = pm().tr, own = $to.parent; let at = pm().selection.to;
+      const words = n.t.trim().replace(/\s+/g, ' ').replace(/^[“"]([^“”"]*)[”"]$/, '$1'), long = words.split(' ').length >= LONG[style()][0], v = N.cite.create({ id: s.id, p: pageOf(n.p) }), $to = spot(), tr = pm().tr, own = $to.parent; let at = $to.pos;
       if (!words) { toast('Type the quotation first.'); return; }
       if (long || own.type === N.head) {
         const node = long ? N.quote.create(null, [schema.text(`${words} `), v]) : N.para.create(null, inText());
@@ -182,7 +183,7 @@
     function addSource() { const s = { id: uid(), type: 'book', authors: [{ f: '', l: '' }], title: '', notes: [] }; SRC().push(s); pick = s.id; app.changed(); turnTo('board'); $('#sf-type')?.focus(); }
     async function openFile() {
       const book = S(), r = await window.host.invoke('openSources'); if (r.cancelled || S() !== book) return;
-      const same = (a, b) => (a.doi && a.doi === b.doi) || `${a.title} ${a.y || ''}`.toLowerCase() === `${b.title} ${b.y || ''}`.toLowerCase(), add = r.sources.filter((x, k) => ![...SRC(), ...r.sources.slice(0, k)].some(y => same(x, y))).map(x => C.source(x, uid()));
+      const key = (x) => `${x.title}|${x.y || ''}|${x.authors[0]?.l || ''}`.toLowerCase(), same = (a, b) => (a.doi && a.doi === b.doi) || key(a) === key(b), add = r.sources.filter((x, k) => ![...SRC(), ...r.sources.slice(0, k)].some(y => same(x, y))).map(x => C.source(x, uid()));
       if (!add.length) { toast('Those sources are already in this paper.'); return; }
       SRC().push(...add); pick = add[0].id; app.changed(); turnTo('board'); toast(`${add.length === 1 ? 'Source' : `${add.length} sources`} added. Check ${add.length === 1 ? 'it' : 'them'} against the real thing: these files often have mistakes.`);
     }
@@ -205,7 +206,7 @@ ${box('title', 'Title')}<p class="mute">Capitals only for the first word and for
     }
     // Takes something out of a list, and offers it back.
     function remove(list, x, text) {
-      const at = list.indexOf(x), book = S(), again = () => { app.changed(); if (app.view === 'board') drawSources(); app.drawTree(); }; if (at < 0) return;
+      const at = list.indexOf(x), book = S(), again = () => { app.changed(); if (app.view === 'board') { drawSources(); ($('.sr[aria-current=true]') || $('[data-add-source]')).focus({ preventScroll: true }); } app.drawTree(); }; if (at < 0) return;
       list.splice(at, 1); again();
       toast(text, 'Undo', () => { if (S() !== book) { toast('That paper has been closed. Open it and press Saved to go back to an earlier copy.'); return; } if (list !== SRC()) pick = SRC().find(s => s.notes === list)?.id || pick; else pick = x.id; list.splice(at, 0, x); again(); if (sv) { lay(); sv.updateState(pm()); dress(); } });
     }
@@ -217,7 +218,7 @@ ${box('title', 'Title')}<p class="mute">Capitals only for the first word and for
       if (b.title === 'Untitled paper') add('It has no title yet', 'The first page still says “Untitled paper”.', 'Fill it in', 'data-det');
       if (gaps.length) add(`${C.STYLES[st][0]} wants ${gaps.join(', ').replace(/, ([^,]*)$/, ' and $1')} on the first page`, 'Your teacher may want something else.', 'Fill it in', 'data-det');
       pm().doc.forEach((p, pos) => {
-        if (p.type !== N.para) return; const t = p.textBetween(0, p.content.size, '\n', '\uFFFC'), qs = [...t.matchAll(/[“"][^“”"]{20,}[”"]/g)].filter(q => q[0].split(/\s+/).length > 3); let from = 0;
+        if (p.type !== N.para) return; const t = p.textBetween(0, p.content.size, '\n', (x) => (x.type === N.cite ? '\uFFFC' : '\n')), qs = [...t.matchAll(/[“"][^“”"]{20,}[”"]/g)].filter(q => q[0].split(/\s+/).length > 3); let from = 0;
         qs.forEach((q, k) => { // its citation can come before or after it, up to the next quotation
           const end = q.index + q[0].length, near = t.slice(from, qs[k + 1]?.index), len = q[0].split(/\s+/).length; from = end;
           if (!near.includes('\uFFFC')) add('A quotation with no citation', q[0].length > 90 ? `${q[0].slice(0, 90)}…` : q[0], 'Go there', `data-go="${pos + 1 + end}"`);
@@ -277,7 +278,7 @@ ${log.length ? `<table class="bu-table"><thead><tr><th>Day</th><th>Where</th><th
       const b = e.target.closest('button'); if (!b || b.closest('dialog')) return; const d = b.dataset, s = srcOf(pick);
       if ('det' in d) details();
       else if ('cite' in d) app.run(cite);
-      else if (d.go) { app.closeList(); toPos(d.go === 'end' ? pm().doc.content.size : +d.go); } else if (d.src) { pick = d.src; turnTo('board'); $('#src').scrollTop = 0; app.drawTree(); if (innerWidth <= 760) $('#src').scrollIntoView(); } else if ('addSource' in d) addSource();
+      else if (d.go) { app.closeList(); toPos(d.go === 'end' ? pm().doc.content.size : +d.go); } else if (d.src) { pick = d.src; turnTo('board'); $('#src').scrollTop = 0; app.drawTree(); if (!b.closest('#tree')) $('.sr[aria-current=true]').focus(); if (innerWidth <= 760) $('#src').scrollIntoView(); } else if ('addSource' in d) addSource();
       else if ('ris' in d) app.run(openFile);
       else if ('rec' in d) app.run(saveRecord);
       else if (!s) return;
@@ -325,7 +326,7 @@ ${log.length ? `<table class="bu-table"><thead><tr><th>Day</th><th>Where</th><th
         return list;
       },
       reset() { S().pm = null; pm(); sv?.updateState(S().pm); dress(); },
-      addScene() { if (app.view !== 'write') turnTo('write'); const { $from } = pm().selection, empty = $from.parent.type === N.para && !$from.parent.content.size, at = empty ? $from.before() : $from.after(), tr = pm().tr; if (empty) tr.replaceWith(at, $from.after(), N.head.create()); else tr.insert(at, N.head.create()); dispatch(tr.setSelection(P.TextSelection.create(tr.doc, at + 1)).scrollIntoView()); sv.focus(); },
+      addScene() { if (app.view !== 'write') turnTo('write'); const $from = spot(), empty = $from.parent.type === N.para && !$from.parent.content.size, at = empty ? $from.before() : $from.after(), tr = pm().tr; if (empty) tr.replaceWith(at, $from.after(), N.head.create()); else tr.insert(at, N.head.create()); dispatch(tr.setSelection(P.TextSelection.create(tr.doc, at + 1)).scrollIntoView()); sv.focus(); },
       addAct: addSource,
     };
   }

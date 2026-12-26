@@ -58,7 +58,7 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
   function importPaper({ title, author, blocks, foot = [], left }, name) {
     let list = blocks.filter(b => b.type === 'break' || markdown.text(b).trim());
     if (!title && list[0]?.type === 'h' && !list.some((b, k) => k && b.type === 'h' && b.level <= list[0].level)) { title = markdown.text(list[0]).trim(); list = list.slice(1); }
-    const top = Math.min(...list.filter(b => b.type === 'h').map(b => b.level)), text = ES.serialize(list.map(b => (b.type === 'break' ? { type: 'p', runs: [{ t: '* * *' }] } : { type: b.type === 'h' ? 'h' : b.quote || b.type === 'quote' ? 'quote' : 'p', level: b.level <= top ? 1 : 2, runs: b.runs })));
+    const top = Math.min(...list.filter(b => b.type === 'h').map(b => b.level)), text = ES.serialize(list.map(b => (b.type === 'break' ? { type: 'p', runs: [{ t: '* * *' }] } : { type: b.type === 'h' ? 'h' : b.quote || b.type === 'quote' ? 'quote' : 'p', level: b.level <= top ? 1 : 2, runs: b.quote && b.runs.every(r => r.i) ? b.runs.map(r => ({ ...r, i: false })) : b.runs })));
     const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const id = books.create({ title: title || name, author, kind: 'paper', chapters: [{ scenes: [{ text }] }], log: [{ d: today, added: ES.count(text), at: [`Brought in from ${name}`] }],
       notes: foot.length ? [{ kind: 'research', title: 'Footnotes from the original', text: foot.map((t, k) => `${k + 1}. ${t}`).join('\n\n') }] : [] });
@@ -121,7 +121,7 @@ function createHost({ config, store, errlog, version, documents, pick, pdf, show
         return { id, left: f.left, script: kind };
       }
       const word = /\.docx?$/i.test(file) || buf.subarray(0, 2).toString() === 'PK';
-      const got = word ? docx.read(buf) : { blocks: (as === 'paper' ? ES : markdown).parse(buf.toString('utf8'), 6), left: [] };
+      const got = word ? docx.read(buf, { marks: as === 'paper' }) : { blocks: (as === 'paper' ? ES : markdown).parse(buf.toString('utf8'), 6), left: [] };
       if (as === 'paper') return importPaper(got, path.basename(file).replace(/\.\w+$/, ''));
       const d = manuscript.split(got.blocks, got);
       const id = books.create({ title: d.title || path.basename(file).replace(/\.\w+$/, ''), author: d.author,

@@ -3,7 +3,9 @@
 // The preview, the page count and the PDF all use this, so they agree. It needs a real page to measure on, and pages.css.
 (function () {
   const { esc, inline } = window.BWManuscript;
-  const words = (runs) => runs.flatMap(r => (r.t.match(/\S+\s*|\s+/g) || []).map(t => inline([{ ...r, t }])));
+  // Pieces a page can end after: words, single Chinese and Japanese letters, and parts of anything endless.
+  const ONE = '[\\p{sc=Han}\\p{sc=Hira}\\p{sc=Kana}ー]\\p{P}*', PIECES = new RegExp(`${ONE}\\s*|(?:(?!${ONE})\\S){1,80}\\s*|\\s+`, 'gu'), ENDS = new RegExp(`(?:\\s|<br/>|${ONE})(?:</\\w+>)*$`, 'u');
+  const words = (runs) => runs.flatMap(r => (r.t.match(PIECES) || []).map(t => inline([{ ...r, t }])));
   function items(L) {
     const apa = L.style === 'apa', mla = L.style === 'mla', one = (cls, t, more) => ({ cls, w: words([{ t }]), ...more }), b = apa ? ' b' : '';
     const top = mla ? [...L.front.map(t => one('nl', t)), one('mid', L.title)] : [one('mid t', L.title), ...L.front.map((t, k) => one(k ? 'mid' : 'mid first', t)), ...(apa ? [one('mid b', L.title, { fresh: true })] : [])];
@@ -28,7 +30,7 @@
       for (;;) {
         const e = document.createElement('p'); e.className = cls; body.append(e); set(e, w); if (!over()) break;
         let a = 0, z = w.length - 1; while (a < z) { const m = Math.ceil((a + z) / 2); set(e, w.slice(0, m)); if (over()) z = m - 1; else a = m; } // the most words that fit
-        while (a > 0 && !/(?:\s|<br\/>)(?:<\/\w+>)*$/.test(w[a - 1].h || w[a - 1])) a--; // never inside a word, or between a word and its note
+        while (a > 0 && !ENDS.test(w[a - 1].h || w[a - 1])) a--; // never inside a word, or between a word and its note
         const alone = body.children.length === 1; if (!a && alone) a = Math.max(1, z); // longer than a page by itself: let it run over
         if (alone && a >= w.length) break;
         if (a) { set(e, w.slice(0, a)); w = w.slice(a); if (!/ on$/.test(cls)) cls += ' on'; } else { set(e, []); e.remove(); }

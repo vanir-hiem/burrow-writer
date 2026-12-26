@@ -31,23 +31,38 @@ ${ms ? `<div class="top"><span>${esc(book.author)}</span><span>about ${about.toL
 // A script comes as whole sheets of Courier (script.js), 85 letters by 66 lines, so each one is exactly a US Letter page.
 const scriptPage = ({ title, sheets }) => `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:8.5in 11in;margin:0}*{margin:0}pre{font:12pt/12pt "Courier Prime","Courier New",Courier,monospace;font-variant-ligatures:none;height:11in;overflow:hidden}pre+pre{break-before:page}</style>${sheets.map(s => `<pre>${s.map(inline).join('\n')}</pre>`).join('')}</html>`;
 
+// A school paper: its pages are filled by the same code as the preview (engine/pages.js), run inside the hidden window.
+const engine = (f) => fs.readFileSync(path.join(__dirname, 'engine', f), 'utf8');
+const paperPage = (L) => `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${esc(L.title)}</title><style>@page{margin:0}*{margin:0}body{font-size:12pt}${engine('pages.css')}.pg+.pg{break-before:page}</style><body></body></html>`;
+const fillPages = (L, paper) => `${['markdown.js', 'manuscript.js', 'pages.js'].map(engine).join('\n;')}\n;BWPages.fill(document.body, ${JSON.stringify(L)}, ${JSON.stringify(paper)})`;
+
+const two = (n) => String(n).padStart(2, '0');
+const clock = (sec) => { const m = Math.max(1, Math.round(sec / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${two(m % 60)} min`; };
+const recordPage = ({ title, author, log, snaps, words }) => `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:11pt/1.45 Arial,sans-serif;margin:0}h1{font-size:18pt;margin:0}h2{font-size:12pt;margin:20pt 0 4pt}table{border-collapse:collapse;width:100%}:is(th,td){text-align:left;padding:4pt 8pt 4pt 0;border-bottom:1px solid #bbb;vertical-align:top}.n{text-align:right;white-space:nowrap}tr{break-inside:avoid}</style>
+<h1>How “${esc(title)}” was written</h1><p>${author ? `${esc(author)}. ` : ''}${words.toLocaleString('en-US')} words now. Recorded by Burrow Writer on the writer’s own computer while they typed. It shows how the paper grew; it can’t prove who typed it.</p>
+<h2>Day by day</h2><table><tr><th>Day</th><th>Where</th><th class="n">Words added</th><th class="n">Words cut</th><th class="n">Time typing</th></tr>${log.map(x => `<tr><td>${esc(x.d)}</td><td>${esc(x.at.join('; '))}</td><td class="n">${x.added}</td><td class="n">${x.cut}</td><td class="n">${x.sec ? clock(x.sec) : ''}</td></tr>`).join('')}</table>
+${snaps.length ? `<h2>Snapshots kept</h2><table><tr><th>When</th><th>Name</th><th class="n">Words</th></tr>${snaps.map(s => { const d = new Date(s.at); return `<tr><td>${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}</td><td>${esc(s.name)}</td><td class="n">${s.words}</td></tr>`; }).join('')}</table>` : ''}</html>`;
+
 function createPdf({ BrowserWindow, dir, paper }) {
   return async function pdf(book, look) {
     const file = path.join(dir, `burrow-writer-${crypto.randomBytes(8).toString('hex')}.html`);
-    const script = look === 'script';
-    fs.writeFileSync(file, script ? scriptPage(book) : page(book, look), { mode: 0o600 });
-    const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    const script = look === 'script', essay = look === 'paper', record = look === 'record', size = paper === 'a4' ? 'A4' : 'Letter', none = { top: 0, bottom: 0, left: 0, right: 0 };
+    fs.writeFileSync(file, script ? scriptPage(book) : essay ? paperPage(book) : record ? recordPage(book) : page(book, look), { mode: 0o600 });
+    const w = new BrowserWindow({ show: false, webPreferences: { javascript: essay, // only our own code runs there: the page itself allows none
+       sandbox: true, contextIsolation: true, nodeIntegration: false } });
     try {
       await w.loadFile(file);
-      if (script) return await w.webContents.printToPDF({ pageSize: 'Letter', margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+      if (script) return await w.webContents.printToPDF({ pageSize: 'Letter', margins: none });
+      if (essay) { await w.webContents.executeJavaScript(fillPages(book, paper)); return await w.webContents.printToPDF({ pageSize: size, margins: none }); }
+      if (record) return await w.webContents.printToPDF({ pageSize: size, margins: { top: 0.8, bottom: 0.8, left: 0.8, right: 0.8 } });
       const edge = (align, t) => `<div style="width:100%;padding:0 1in;text-align:${align};font:10pt 'Times New Roman',serif">${t}<span class="pageNumber"></span></div>`;
       // shortcut: Chromium before 131 can't draw the @page lines, so there the header also shows on the title page; drop this once Burrow Owner is past Electron 33.
       const old = parseInt(process.versions.chrome, 10) < 131 && {
         displayHeaderFooter: true, headerTemplate: look === 'book' ? '<span></span>' : edge('right', `${esc(name(book))} / `), footerTemplate: look === 'book' ? edge('center', '') : '<span></span>',
       };
-      return await w.webContents.printToPDF({ pageSize: paper === 'a4' ? 'A4' : 'Letter', margins: { top: 1, bottom: 1, left: 1, right: 1 }, generateDocumentOutline: true, ...old });
+      return await w.webContents.printToPDF({ pageSize: size, margins: { top: 1, bottom: 1, left: 1, right: 1 }, generateDocumentOutline: true, ...old });
     } finally { w.destroy(); fs.rmSync(file, { force: true }); }
   };
 }
 
-module.exports = { createPdf, page, scriptPage };
+module.exports = { createPdf, page, scriptPage, recordPage };

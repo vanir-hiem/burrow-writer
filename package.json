@@ -1,7 +1,7 @@
 {
   "name": "burrow-writer",
-  "version": "2.0.0",
-  "description": "A free, open-source writing app for novels, screenplays and stage plays. Your books are ordinary files, it works offline, and there is no AI in it.",
+  "version": "3.0.0",
+  "description": "A free, open-source writing app for novels, screenplays, stage plays and school papers. Your books are ordinary files, it works offline, and there is no AI in it.",
   "main": "src/main.js",
   "files": [
     "src"

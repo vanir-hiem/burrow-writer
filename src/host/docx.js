@@ -1,6 +1,6 @@
 'use strict';
 // Word files. read(buffer) -> { title, author, blocks, left }; write(book, look) -> buffer.
-// Reads what a novel needs (headings, paragraphs, bold, italic, breaks) and says in `left` what it had to leave out.
+// Reads what a novel needs (headings, paragraphs, bold, italic, breaks) and says in `left` what it had to leave out. foot: the words of its footnotes and endnotes, in order; marks: [note 1] and so on where each one was.
 const zip = require('./zip');
 const { normalize, text, countText } = require('../engine/markdown');
 const SC = require('../engine/script');
@@ -30,14 +30,14 @@ function styleMap(xml) {
   };
 }
 
-function read(buf) {
+function read(buf, { marks = false } = {}) {
   if (buf.length > 3 && buf.readUInt32BE(0) === 0xd0cf11e0) throw new Error('This is an older Word file (.doc). Open it in Word, choose Save As, pick “Word Document (.docx)”, then bring that in.');
   const z = zip.read(buf), part = (n) => z.get(n)?.toString('utf8') || '';
   const xml = part('word/document.xml');
   if (!xml) throw new Error('This is not a Word document.');
   const style = styleMap(part('word/styles.xml')), core = part('docProps/core.xml');
   const prop = (n) => plain((new RegExp(`<${n}\\b[^>]*>([^<]*)</${n}>`).exec(core) || [])[1] || '').trim();
-  const blocks = [], left = { footnote: 0, picture: 0, table: 0, 'text box': 0 }; let title = '';
+  const blocks = [], foot = [], notes = new Map(['foot', 'end'].flatMap(k => [...part(`word/${k}notes.xml`).matchAll(/<w:(?:foot|end)note\b([^>]*)>([^]*?)<\/w:(?:foot|end)note>/g)].map(([, tag, body]) => [k + attr(tag, 'w:id'), plain([...body.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<\/w:p>|<w:tab\/>/g)].map(m => m[1] ?? ' ').join('')).replace(/\s+/g, ' ').replace(/^[.\s]+/, '').trim()]))), left = { footnote: 0, picture: 0, table: 0, 'text box': 0 }; let title = '';
   let p = null, r = null, inPPr = false, inT = false, skip = 0;
   const SKIP = /^(?:w:del|w:moveFrom|mc:Fallback|w:txbxContent|w:pict|w:object)$/;
 
@@ -50,7 +50,7 @@ function read(buf) {
     const level = p.level ?? s.level;
     if (t && level && level < 10) blocks.push({ type: 'h', level, runs: [{ t: t.replace(/\s+/g, ' ') }] });
     else if (t && BREAK.test(t)) blocks.push({ type: 'break' });
-    else blocks.push({ type: 'p', runs });
+    else blocks.push({ type: 'p', runs, ...(/quote/i.test(s.name) && { quote: true }) });
   }
 
   for (const [, tag, chars] of xml.matchAll(/<([^>]+)>|([^<]+)/g)) {
@@ -73,13 +73,13 @@ function read(buf) {
       case 'w:br': if (!['page', 'column'].includes(attr(tag, 'w:type'))) put('\n'); break;
       case 'w:cr': put('\n'); break;
       case 'w:noBreakHyphen': put('-'); break;
-      case 'w:footnoteReference': case 'w:endnoteReference': left.footnote++; break;
+      case 'w:footnoteReference': case 'w:endnoteReference': left.footnote++; foot.push(notes.get((name === 'w:footnoteReference' ? 'foot' : 'end') + attr(tag, 'w:id')) || ''); if (marks) put(` [note ${foot.length}]`); break;
       case 'w:drawing': if (!close) left.picture++; break;
       case 'w:tbl': if (!close) left.table++; break;
       default:
     }
   }
-  return { title: title || prop('dc:title'), author: prop('dc:creator'), blocks, left: Object.entries(left).filter(([, n]) => n).map(([k, n]) => `${n} ${n === 1 ? k : k === 'text box' ? 'text boxes' : `${k}s`}`) };
+  return { title: title || prop('dc:title'), author: prop('dc:creator'), blocks, foot, left: Object.entries(left).filter(([, n]) => n).map(([k, n]) => `${n} ${n === 1 ? k : k === 'text box' ? 'text boxes' : `${k}s`}`) };
 }
 
 // ---- writing ----
@@ -124,17 +124,18 @@ function write(book, look = 'ms', { paper = 'letter' } = {}) {
   const line = `<w:p><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="${ms ? 'right' : 'center'}"/></w:pPr>${ms ? run({ t: head }) : ''}${FIELD}</w:p>`;
   return pack({ book, styles: styles(ms), body, line, edge: ms ? 'header' : 'footer', size, left: 1440 });
 }
-// The files inside every Word file. line: what the header or footer (edge) says; count: the number of the first page.
-function pack({ book, styles: look, body, line, edge, size, left, count: first }) {
+// The files inside every Word file. line: what the header or footer (edge) says; count: the number of the first page; cover: it doesn't show there; notes: footnotes.xml.
+function pack({ book, styles: look, body, line, edge, size, left, count: first, cover = true, notes }) {
   const tag = edge === 'header' ? 'hdr' : 'ftr';
   return zip.write([
-    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${DOC}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${DOC}styles+xml"/><Override PartName="/word/${edge}1.xml" ContentType="${DOC}${edge}+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
+    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${DOC}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${DOC}styles+xml"/><Override PartName="/word/${edge}1.xml" ContentType="${DOC}${edge}+xml"/>${notes ? `<Override PartName="/word/footnotes.xml" ContentType="${DOC}footnotes+xml"/>` : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
     { name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
     { name: 'docProps/core.xml', data: `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${x(book.title)}</dc:title><dc:creator>${x(book.author)}</dc:creator></cp:coreProperties>` },
-    { name: 'word/_rels/document.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}${edge}" Target="${edge}1.xml"/></Relationships>` },
+    { name: 'word/_rels/document.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}${edge}" Target="${edge}1.xml"/>${notes ? `<Relationship Id="rId3" Type="${REL}footnotes" Target="footnotes.xml"/>` : ''}</Relationships>` },
+    ...(notes ? [{ name: 'word/footnotes.xml', data: notes }] : []),
     { name: 'word/styles.xml', data: look },
     { name: `word/${edge}1.xml`, data: `${HEAD}<w:${tag} ${NS}>${line}</w:${tag}>` },
-    { name: 'word/document.xml', data: `${HEAD}<w:document ${NS}><w:body>${body}<w:sectPr><w:${edge}Reference w:type="default" r:id="rId2"/><w:pgSz ${size}/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>${first === undefined ? '' : `<w:pgNumType w:start="${first}"/>`}<w:titlePg/></w:sectPr></w:body></w:document>` },
+    { name: 'word/document.xml', data: `${HEAD}<w:document ${NS}><w:body>${body}<w:sectPr><w:${edge}Reference w:type="default" r:id="rId2"/><w:pgSz ${size}/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>${first === undefined ? '' : `<w:pgNumType w:start="${first}"/>`}${cover ? '<w:titlePg/>' : ''}</w:sectPr></w:body></w:document>` },
   ]);
 }
 
@@ -154,4 +155,31 @@ function writeScript(book, lines, { paper = 'letter', title = true } = {}) {
   return pack({ book, styles: look, body: body || at([]), line, edge: 'header', size: SIZE(paper), left: 2160, count: title ? 0 : 1 });
 }
 
-module.exports = { read, write, writeScript, count, plain, attr, x };
+// A school paper (essay.js layout), with real Word headings, footnotes and page numbers, so it can be finished in Word.
+function writePaper(L, { paper = 'letter' } = {}) {
+  const { style } = L, apa = style === 'apa', chicago = style === 'chicago', b = apa ? '<w:b/>' : '', space = (before, after, line = 480) => `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="auto"/>`, mid = '<w:ind w:firstLine="0"/><w:jc w:val="center"/>';
+  const st = (id, name, ppr, rpr = '') => `<w:style w:type="paragraph" ${id === 'Normal' ? 'w:default="1" ' : ''}w:styleId="${id}"><w:name w:val="${name}"/>${id === 'Normal' ? '' : '<w:basedOn w:val="Normal"/><w:next w:val="Normal"/>'}<w:qFormat/><w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
+  const look = `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>`
+    + st('Normal', 'Normal', `<w:widowControl w:val="0"/>${space(0, 0)}<w:ind w:firstLine="720"/>`)
+    + st('Heading1', 'heading 1', `<w:keepNext/>${style === 'mla' ? '<w:ind w:firstLine="0"/>' : mid}<w:outlineLvl w:val="0"/>`, '<w:b/>')
+    + st('Heading2', 'heading 2', `<w:keepNext/>${chicago ? mid : '<w:ind w:firstLine="0"/>'}<w:outlineLvl w:val="1"/>`, apa ? '<w:b/>' : chicago ? '' : '<w:i/>')
+    + st('Title', 'Title', `${space(apa ? 1440 : chicago ? 2880 : 0, apa ? 480 : chicago ? 2400 : 0)}${mid}`, b)
+    + st('TextTitle', 'Title above the text', `<w:pageBreakBefore/>${mid}`, b)
+    + st('FirstPage', 'First page', style === 'mla' ? '<w:ind w:firstLine="0"/>' : mid)
+    + st('Quote', 'Quote', `${chicago ? space(0, 240, 240) : ''}<w:ind w:left="720" w:firstLine="0"/>`)
+    + st('ListTitle', 'List of sources title', `<w:keepNext/><w:pageBreakBefore/>${chicago ? space(0, 240) : ''}${mid}`, b)
+    + st('Bibliography', 'Bibliography', `${chicago ? space(0, 240, 240) : ''}<w:ind w:left="720" w:hanging="720"/>`)
+    + st('FootnoteText', 'footnote text', `${space(0, 120, 240)}<w:ind w:firstLine="720"/>`, '<w:sz w:val="20"/><w:szCs w:val="20"/>')
+    + '<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style></w:styles>';
+  const at = (s, parts, turn) => `<w:p><w:pPr>${s ? `<w:pStyle w:val="${s}"/>` : ''}${turn ? '<w:pageBreakBefore/>' : ''}</w:pPr>${parts.map(r => (r.note ? `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${r.note}"/></w:r>` : run(r))).join('')}</w:p>`;
+  const top = L.front.map(t => at('FirstPage', [{ t }])).join(''), title = at('Title', [{ t: L.title }]);
+  const body = (style === 'mla' ? top + title : title + top + (apa ? at('TextTitle', [{ t: L.title }]) : ''))
+    + (L.blocks.length ? L.blocks : [{ type: 'p', parts: [] }]).map((x, k) => at(x.type === 'h' ? `Heading${x.level}` : x.type === 'quote' ? 'Quote' : '', x.parts, chicago && !k)).join('')
+    + (L.list.length ? at('ListTitle', [{ t: L.listTitle }]) + L.list.map(e => at('Bibliography', e.runs)).join('') : '');
+  const line = `<w:p><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="right"/></w:pPr>${L.head ? run({ t: `${L.head} ` }) : ''}${FIELD}</w:p>`;
+  const rule = (id, type, what) => `<w:footnote w:type="${type}" w:id="${id}"><w:p><w:pPr>${space(0, 0, 240)}<w:ind w:firstLine="0"/></w:pPr><w:r><w:${what}/></w:r></w:p></w:footnote>`;
+  const notes = L.notes.length ? `${HEAD}<w:footnotes ${NS}>${rule(-1, 'separator', 'separator')}${rule(0, 'continuationSeparator', 'continuationSeparator')}${L.notes.map((n, k) => `<w:footnote w:id="${k + 1}"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr><w:r><w:footnoteRef/></w:r>${[{ t: '. ' }, ...n].map(run).join('')}</w:p></w:footnote>`).join('')}</w:footnotes>` : '';
+  return pack({ book: { title: L.title, author: L.author || '' }, styles: look, body, line, edge: 'header', size: SIZE(paper), left: 1440, cover: chicago, count: chicago ? 0 : undefined, notes });
+}
+
+module.exports = { read, write, writeScript, writePaper, count, plain, attr, x };

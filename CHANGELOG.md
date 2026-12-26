@@ -1,5 +1,18 @@
 # Changelog
 
+## New in 3.0.0:
+
+- Write school papers. Pick “A school paper” when you start something new. Your novels and scripts don't change
+- The page looks finished as you write, in MLA 9, APA 7 or Chicago 18 with footnotes. Switch at any time: the first page, every citation and the list of sources follow
+- Keep your sources in one place. Type them in, or open the file a library site gives you (RIS). Nothing is looked up online
+- Keep quotations and notes with the source they came from. One press puts a quotation in the paper with its citation
+- A Check page finds quotations with no citation, sources you haven't used, and what is still missing from the first page. It counts and matches, and never comments on your writing
+- A record of how each paper was written, day by day, in case someone asks. It stays on your computer, and you can save it as a PDF
+- Exports to Word with real footnotes, headings and page numbers, to PDF, and to Markdown
+- Brings in a paper you started in Word or Markdown
+- On the shelf a paper looks like one: stapled, in a clear folder with a coloured spine
+- Versions before 3.0 can't open papers, and say so. They still open every novel, and 2.0 still opens scripts
+
 ## New in 2.0.0:
 
 - Write screenplays and stage plays. Pick one under “What are you writing?” when you start something new. Your novels don't change

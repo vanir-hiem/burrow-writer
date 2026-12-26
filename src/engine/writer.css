@@ -180,3 +180,34 @@ del{color:var(--bu-faint)}ins{text-decoration:none;font-weight:700}
 .two{grid-template-columns:1fr}#outline :is(th,td):nth-child(2){display:none}
 #split{display:none}#beside{grid-area:1/1/-1/-1;position:absolute;inset:0;width:100%!important;z-index:3;border:0;background:var(--bu-float)}}
 @container app (max-width:760px){#stat .next{display:none}#sheet.script{font-size:min(var(--fs,17px),4cqi)}.script:not(.stage) #ed .l-dialogue{padding-right:12%}}
+
+/* ---- school papers ---- */
+/* the paper: Times, double spaced, in inches. 1em is 12 points, so 6em is an inch */
+.essay{font:var(--fs,17px)/2 "Times New Roman",serif}#sheet.essay{max-width:39em;padding-top:8px}
+.essay :is(h1,h2,h3){font:inherit;margin:0}.essay #ed,.essay #ed :is(h2,h3){font:inherit;margin:0;min-height:0}.essay #ed .ProseMirror{min-height:3em}
+.essay #ed p{text-indent:3em!important;margin:0}.essay blockquote{margin:0 0 0 3em}.essay h1{text-align:center}
+.apa h1,.essay #ed h2{font-weight:700}.essay #ed h3{font-weight:700;font-style:italic}.mla #ed h3{font-weight:400}.apa #ed h2,.chicago #ed :is(h2,h3){text-align:center}.apa #ed h3{font-style:normal}.chicago #ed h3{font-weight:400;font-style:normal}
+.chicago blockquote{line-height:1.25;margin-block:.4em 1em}
+.fr{display:block;width:100%;text-align:start;border-radius:3px;font:inherit}.fr:hover{background:var(--bu-hover)}.fr>*{display:block}.fr .gap{color:var(--bu-faint)}.tpg{text-align:center;padding:4em 0 2em}.tpg b{font-weight:400;margin-bottom:2em}.chicago .tpg b{margin-bottom:6em}
+.cite{border-bottom:1px solid var(--bu-accent);cursor:pointer}.cite:hover{background:var(--bu-hover)}.cite sup{padding-inline:1px;font-weight:700}.cite small{color:var(--bu-muted);font:12px var(--bu-font)}sup{font-size:.7em;line-height:0}.gone{font-size:0}
+.essay .pb{margin:2.4em 0 1em}.pb::after{content:"";flex:1;border-top:1px dashed var(--bu-edge)}.essay .mute{font:14px/1.5 var(--bu-font);text-align:center}
+.en{display:block;width:100%;text-align:start;font:inherit;padding-left:3em;text-indent:-3em;overflow-wrap:anywhere;border-radius:3px}.en:hover{background:var(--bu-hover)}.chicago .en{line-height:1.25;margin-top:1.1em}.fns{line-height:1.3;padding-left:1.6em;margin:0;font-size:.9em}.fns li{margin-bottom:.5em;overflow-wrap:anywhere}
+#back{padding-bottom:18vh}#tools select{width:auto;padding-block:4px}#tools label{color:var(--bu-muted);font-size:13px;margin-inline-start:6px}
+#tree .sub{padding-left:40px}
+.pickone{max-height:34vh;overflow:auto;margin-bottom:12px}.pickone .bu-check{display:flex;margin:0}.pickone small{display:block;color:var(--bu-muted)}#cshow{font:18px/1.5 "Times New Roman",serif;min-height:3em;overflow-wrap:anywhere}
+/* sources */
+#srcs{grid-area:1/2/4/-1;overflow:hidden;display:grid;grid-template-columns:minmax(260px,2fr) minmax(0,3fr)}#srcs>div{overflow:auto;padding:26px 30px 44px}#srcs>div+div{border-inline-start:1px solid var(--bu-line)}
+.hd .bu-acts{margin:12px 0 18px}.sr{width:100%;text-align:start;font:inherit}.sr:hover{background:var(--bu-hover)}
+#src>:is(label,p,h2,.bu-btn3){margin-top:14px}#src>div>label,#src .two>div>label,#src .four label{display:block;margin-top:14px}#src .bu-field{width:100%}#src h2{font:700 15px var(--bu-font);margin:30px 0 8px}#src .mute{margin-top:4px;font-size:13px}
+.four{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:0 12px}#entry{padding-left:3em;text-indent:-3em;overflow-wrap:anywhere;margin-top:0!important;line-height:1.6}
+.qn{padding:12px 0;border-top:1px solid var(--bu-line)}.qn .bu-acts{margin-top:8px;align-items:center}#src .qn .bu-acts .bu-field{width:84px}.qn .bu-acts label{color:var(--bu-muted);font-size:13px}
+/* check */
+#chk{overflow:auto;padding:26px 38px 60px}#chk>div{max-width:720px;margin:auto}#chk .bu-rows{margin-top:20px}#chk h2{font:600 21px/1.3 var(--book);margin:44px 0 6px}#chk .bu-table{margin:16px 0}#chk .ch td{font-weight:700}#chk td .bu-meter{display:block;width:100%;margin-top:5px}
+/* printed pages: pages.css, always filled at the size they print, and shown to fit */
+#measure{position:absolute;left:-9999px;top:0;visibility:hidden;font-size:16px}#measure .pg,#prev .ess{border:0}#prev .ess{font-size:calc(min(600px,var(--room))/51)}
+/* a stapled paper in a clear folder: the spine has the colour, the front is see-through */
+.cover.folder{aspect-ratio:8.5/11;border-radius:2px 5px 5px 2px;background:linear-gradient(115deg,#fff0 38%,#fff9 46%,#fff0 47%,#fff0 62%,#fff7 67%,#fff0 68%),linear-gradient(90deg,var(--c) 0 11%,color-mix(in srgb,var(--c),#000 35%) 11% 12%,#0000 12%),repeating-linear-gradient(#0000 0 11px,#c9cdd3 11px 12px) 72% 86%/62% 34% no-repeat,#fdfdfb;box-shadow:inset 0 0 0 1px #0002,inset 0 0 0 5px #dfe9ee88,0 14px 34px rgba(0,0,0,.35)}
+.shelf .cover.folder{background:linear-gradient(90deg,var(--c) 0 18%,#0000 18%),repeating-linear-gradient(#0000 0 3px,#b9bec6 3px 4px) 72% 70%/54% 50% no-repeat,#fdfdfb;box-shadow:inset 0 0 0 1px #0003}
+.folder .label{background:none;width:74%;margin:-34% 0 0 12%;font-family:"Times New Roman",serif}.folder .label input{font:400 17px/1.4 "Times New Roman",serif}.folder .label input+input{font:400 14px/1.4 "Times New Roman",serif}
+@container app (max-width:760px){#srcs{grid-area:1/1/4/-1;overflow:auto;display:block}#srcs>div{overflow:visible;padding:20px 18px}#srcs>div+div{border:0;border-top:1px solid var(--bu-line)}#chk{padding-inline:18px}.essay{font-size:min(var(--fs,17px),4.4cqi)}}
+#xstyle{display:block;width:min(100%,260px)}

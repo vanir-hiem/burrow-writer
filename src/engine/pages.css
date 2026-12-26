@@ -1,0 +1,9 @@
+/* A school paper's printed pages. 1em is 12 points, so 6em is an inch: set only the font size. 2.3 is what Word calls double spaced in Times New Roman. */
+.pg.ess{box-sizing:border-box;width:51em;height:66em;padding:6em;position:relative;overflow:hidden;columns:auto;line-height:2.3;font-family:"Times New Roman",Times,serif;color:#1b1b1b}.pg.ess.a4{width:49.6em;height:70.1em}
+.ess .no{position:absolute;right:6em;top:3em;line-height:1.15}.ess .in{height:100%;position:relative}
+.ess p{margin:0;text-indent:0;overflow-wrap:anywhere}.ess .pp{text-indent:3em}.ess .mid{text-align:center}.ess .bq{padding-left:3em}.ess .ref{padding-left:3em;text-indent:-3em}.ess :is(.pp,.ref).on{text-indent:0}
+.ess :is(.b,.h1,.h2){font-weight:700}.ess:is(.apa,.chicago) .h1,.ess.chicago .h2{text-align:center}.ess:is(.mla,.chicago) .h2{font-weight:400}.ess.mla .h2{font-style:italic}
+.ess.apa .t{padding-top:6.9em;font-weight:700}.ess.apa .first{padding-top:2.3em}.ess.chicago .t{padding-top:12em}.ess.chicago .first{padding-top:12em}
+.ess.chicago .bq{line-height:1.15;padding-bottom:1.15em}.ess.chicago .bq.on{padding-top:0}.ess.chicago .ref{line-height:1.15;padding-bottom:1.15em}.ess.chicago .lt{padding-bottom:1.15em}
+.ess sup{font-size:.65em;line-height:0}
+.ess .fn{position:absolute;bottom:0;inset-inline:0;line-height:1.15;font-size:.8334em}.ess .fn p{text-indent:3.6em;padding-top:.6em}.ess .fn:not(:empty)::before{content:"";display:block;width:33%;border-top:1px solid #1b1b1b;margin-top:.6em}

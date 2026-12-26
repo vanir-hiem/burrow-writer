@@ -3,6 +3,7 @@
 //   book.json                 order of chapters and scenes, goals, title
 //   scenes/<title>-<id>.md    the writing, one file per scene; the id ties it to book.json
 //   scenes/script-<id>.fountain   a script instead: all of it in one file, which the app treats as the book's only scene
+//   scenes/paper-<id>.md      a school paper, in one file as well (essay.js); its sources and details are in book.json
 //   notes/<heading>/          people, places and research: see notes.js
 //   snapshots/<id>/, backups/, trash/
 // Rules: write crash-safe (burrow-core), never overwrite a file that changed outside the app, never delete writing.
@@ -12,9 +13,14 @@ const path = require('path');
 const crypto = require('crypto');
 const { atomic } = require('burrow-core');
 const { createNotes } = require('./notes');
+const C = require('../engine/cite');
 
-// Novels stay at format 1, so older versions keep opening them. A script is 2, which those politely refuse.
-const FORMAT = 2, SCRIPTS = { screen: 'Untitled script', stage: 'Untitled play' }, ID = /^[a-z0-9]{6}$/, SCENE_FILE = /-([a-z0-9]{6})\.(?:md|fountain)$/, STALE = 2 * 60e3;
+// Novels stay at format 1, so older versions keep opening them. A script is 2 and a school paper 3, which those politely refuse.
+const FORMAT = 3, KINDS = { // what is kept as one file instead of scenes
+  screen: { untitled: 'Untitled script', word: 'script', ext: '.fountain', format: 2, color: '#f4f1e6' }, stage: { untitled: 'Untitled play', word: 'script', ext: '.fountain', format: 2, color: '#f4f1e6' },
+  paper: { untitled: 'Untitled paper', word: 'paper', ext: '.md', format: 3, color: '#1f6b52' },
+};
+const ID = /^[a-z0-9]{6}$/, SCENE_FILE = /-([a-z0-9]{6})\.(?:md|fountain)$/, STALE = 2 * 60e3;
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
 const newId = () => Array.from(crypto.randomBytes(6), b => LETTERS[b % LETTERS.length]).join('');
 const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f’']/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '');
@@ -48,20 +54,27 @@ function clean(raw) {
     seen.add(s.id);
     return { id: s.id, title: str(s.title), synopsis: str(s.synopsis, 5000), stage: [0, 1, 2, 3].includes(s.stage) ? s.stage : 0 };
   };
-  const days = {}, script = Object.hasOwn(SCRIPTS, raw.kind);
+  const days = {}, kind = Object.hasOwn(KINDS, raw.kind) ? KINDS[raw.kind] : null;
   for (const [k, v] of Object.entries(raw.days || {})) if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(v)) days[k] = v;
   const book = {
-    format: script ? 2 : 1, ...(script && { kind: raw.kind, source: str(raw.source), contact: str(raw.contact) }),
-    title: str(raw.title) || SCRIPTS[raw.kind] || 'Untitled novel', author: str(raw.author), color: /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : script ? '#f4f1e6' : '#22252d',
+    format: kind?.format || 1, ...(kind && { kind: raw.kind }), ...(kind?.word === 'script' && { source: str(raw.source), contact: str(raw.contact) }), ...(raw.kind === 'paper' && paperParts(raw)),
+    title: str(raw.title) || kind?.untitled || 'Untitled novel', author: str(raw.author), color: /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : kind?.color || '#22252d',
     goal: whole(raw.goal, 300), target: whole(raw.target, 50000), due: /^\d{4}-\d\d-\d\d$/.test(raw.due) ? raw.due : '', days,
     last: ID.test(raw.last) ? raw.last : '',
     chapters: (Array.isArray(raw.chapters) ? raw.chapters : []).filter(c => c && typeof c === 'object')
       .map(c => ({ id: ID.test(c.id) ? c.id : newId(), title: str(c.title) || 'Untitled chapter', scenes: (Array.isArray(c.scenes) ? c.scenes : []).map(scene).filter(Boolean) })),
   };
-  if (script) book.chapters = [{ id: book.chapters[0]?.id || newId(), title: 'Script', scenes: book.chapters.flatMap(c => c.scenes).slice(0, 1) }];
+  if (kind) book.chapters = [{ id: book.chapters[0]?.id || newId(), title: kind.word === 'paper' ? 'Paper' : 'Script', scenes: book.chapters.flatMap(c => c.scenes).slice(0, 1) }];
   return book;
 }
-const fileName = (book, s) => (book.kind ? `script-${s.id}.fountain` : `${slug(s.title) || 'scene'}-${s.id}.md`);
+// A paper's details, its sources, and the record of how it was written: one line a day, sec being the time spent typing.
+function paperParts(raw) {
+  const p = raw.paper || {}, seen = new Set(), count = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0), list = (v) => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object');
+  const sources = list(raw.sources).filter(s => /^\w{1,40}$/.test(s.id) && !seen.has(s.id) && seen.add(s.id)).map(s => C.source(s, s.id));
+  const log = list(raw.log).filter(x => /^\d{4}-\d\d-\d\d$/.test(x.d)).map(x => ({ d: x.d, added: count(x.added), cut: count(x.cut), sec: count(x.sec), at: (Array.isArray(x.at) ? x.at : []).filter(t => typeof t === 'string' && t).map(t => t.slice(0, 200)).slice(0, 12) }));
+  return { paper: { style: Object.hasOwn(C.STYLES, p.style) ? p.style : 'mla', teacher: str(p.teacher), course: str(p.course), school: str(p.school), want: count(p.want), asked: str(p.asked, 10000) }, sources, log };
+}
+const fileName = (book, s) => (book.kind ? `${KINDS[book.kind].word}-${s.id}${KINDS[book.kind].ext}` : `${slug(s.title) || 'scene'}-${s.id}.md`);
 
 function createBooks({ root, now = Date.now, computer = os.hostname(), pid = process.pid }) {
   const me = crypto.randomBytes(8).toString('hex');
@@ -98,14 +111,14 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
   }
   // chapters: [{ title, scenes: [{ title, text, synopsis, stage }] }]; without them, one empty chapter and scene.
   // notes: [{ kind, title, text, ext, data }], ext and data for a picture.
-  // kind: 'screen' or 'stage' for a script, whose whole text is one scene.
-  function create({ title, author, color, target, kind, source, contact, chapters, notes = [] } = {}) {
-    const base = safeName(title, SCRIPTS[kind] || 'Untitled novel'); let id = base;
+  // kind: 'screen' or 'stage' for a script or 'paper' for a school paper, whose whole text is one scene.
+  function create({ title, author, color, target, kind, source, contact, log, chapters, notes = [] } = {}) {
+    const base = safeName(title, Object.hasOwn(KINDS, kind) ? KINDS[kind].untitled : 'Untitled novel'); let id = base;
     for (let n = 2; fs.existsSync(path.join(root(), id)); n++) id = `${base} ${n}`;
     const dir = path.join(root(), id);
     const from = chapters?.length ? chapters : [{ title: 'Chapter 1', scenes: [{ title: '', text: '' }] }];
     const texts = [];
-    const book = clean({ title: str(title).trim(), author, color, target, kind, source, contact, chapters: from.map(c => ({ id: newId(), title: c.title, scenes: c.scenes.map(s => { const sid = newId(); texts.push([sid, s]); return { id: sid, title: s.title, synopsis: s.synopsis, stage: s.stage ?? (s.text ? 1 : 0) }; }) })) });
+    const book = clean({ title: str(title).trim(), author, color, target, kind, source, contact, log, chapters: from.map(c => ({ id: newId(), title: c.title, scenes: c.scenes.map(s => { const sid = newId(); texts.push([sid, s]); return { id: sid, title: s.title, synopsis: s.synopsis, stage: s.stage ?? (s.text ? 1 : 0) }; }) })) });
     fs.mkdirSync(path.join(dir, 'scenes'), { recursive: true });
     for (const [sid, s] of texts) put(dir, path.join(dir, 'scenes', fileName(book, { ...s, id: sid })), s.text || '');
     for (const n of notes) paper.add(dir, n.kind, n);
@@ -141,22 +154,22 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
       atomic.keepBroken(file);
       raw = backups(id).map(b => atomic.readJson(path.join(dir, 'backups', b.name, 'book.json'))).find(Boolean);
       notices.push(raw ? 'The chapter list was damaged, so it was brought back from a backup.' : 'The chapter list was damaged. Every scene is here, but the order may need fixing.');
-      const had = ls(path.join(dir, 'scenes')), kind = had.some(f => /\.fountain$/i.test(f)) && !had.some(f => /\.md$/i.test(f)) ? 'screen' : undefined; // nothing left says whether it was a play; About this script can change it
+      const had = ls(path.join(dir, 'scenes')), kind = had.filter(f => /\.md$/i.test(f)).length === 1 && had.some(f => /^paper-[a-z0-9]{6}\.md$/.test(f)) ? 'paper' : had.some(f => /\.fountain$/i.test(f)) && !had.some(f => /\.md$/i.test(f)) ? 'screen' : undefined; // nothing left says whether it was a play; About this script can change it
       raw = raw || { title: id, kind };
     }
-    const book = clean(raw), texts = {}, own = book.kind ? /\.fountain$/i : /\.md$/i, ext = book.kind ? '.fountain' : '.md';
+    const book = clean(raw), texts = {}, word = book.kind ? KINDS[book.kind].word : 'scene', ext = book.kind ? KINDS[book.kind].ext : '.md', own = ext === '.md' ? /\.md$/i : /\.fountain$/i;
     // Give any file someone dropped in an id, then add everything the list doesn't know about.
     for (const f of ls(path.join(dir, 'scenes'))) {
       if (own.test(f) && !SCENE_FILE.test(f)) patient(() => fs.renameSync(path.join(dir, 'scenes', f), path.join(dir, 'scenes', `${f.slice(0, -ext.length)}-${newId()}${ext}`)));
     }
     const files = sceneFiles(dir);
-    if (book.kind && !files.has(book.chapters[0].scenes[0]?.id)) { // its file was renamed or replaced: take the newest script there is
+    if (book.kind && !files.has(book.chapters[0].scenes[0]?.id)) { // its file was renamed or replaced: take the newest one there is
       const at = (f) => fs.statSync(f).mtimeMs, [sid] = [...files].filter(([, f]) => own.test(f)).sort((a, b) => at(b[1]) - at(a[1]))[0] || [];
       if (sid) book.chapters[0].scenes = [{ id: sid, title: '', synopsis: '', stage: 1 }];
     }
     const known = new Set(book.chapters.flatMap(c => c.scenes.map(s => s.id)));
     const found = [...files].filter(([sid]) => !known.has(sid));
-    if (found.length && book.kind) notices.push('This script’s folder has another script in it. Yours is open here, and the other one is still in the “scenes” folder.');
+    if (found.length && book.kind) notices.push(`This ${word}’s folder has another ${word} in it. Yours is open here, and the other one is still in the “scenes” folder.`);
     else if (found.length) {
       const title = (f) => { const t = path.basename(f).replace(SCENE_FILE, '').replace(/-+/g, ' ').trim(); return t === 'scene' ? '' : t.charAt(0).toUpperCase() + t.slice(1); };
       book.chapters.push({ id: newId(), title: 'Found scenes', scenes: found.map(([sid, f]) => ({ id: sid, title: title(f), synopsis: '', stage: 1 })) });
@@ -166,9 +179,9 @@ function createBooks({ root, now = Date.now, computer = os.hostname(), pid = pro
     for (const c of book.chapters) for (const s of c.scenes) {
       if (!files.has(s.id)) {
         const old = backups(id).map(b => ls(path.join(dir, 'backups', b.name, 'scenes')).filter(f => SCENE_FILE.exec(f)?.[1] === s.id).map(f => text(path.join(dir, 'backups', b.name, 'scenes', f)))[0]).find(t => t != null);
-        const f = path.join(dir, 'scenes', fileName(book, s)), what = book.kind ? 'The script’s file' : `The file for “${s.title || 'Untitled scene'}”`;
+        const f = path.join(dir, 'scenes', fileName(book, s)), what = book.kind ? `The ${word}’s file` : `The file for “${s.title || 'Untitled scene'}”`;
         put(dir, f, old || ''); files.set(s.id, f);
-        notices.push(old ? `${what} was missing, so it was brought back from a backup.` : `${what} is missing and no backup has it. The ${book.kind ? 'script' : 'scene'} is empty.`);
+        notices.push(old ? `${what} was missing, so it was brought back from a backup.` : `${what} is missing and no backup has it. The ${word} is empty.`);
       }
       texts[s.id] = patient(() => fs.readFileSync(files.get(s.id), 'utf8'));
     }

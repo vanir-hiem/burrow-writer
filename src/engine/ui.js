@@ -44,10 +44,11 @@
   function look(o) {
     const html = document.documentElement;
     if (o.skin) localStorage.setItem('skin', BurrowUI.setSkin(o.skin));
+    localStorage.setItem('glass', BurrowUI.setGlass(o.glassBack, o.glassClear)); localStorage.setItem('clear', o.glassClear ? '1' : '');
     html.dataset.theme = o.theme === 'light' || o.theme === 'dark' ? o.theme : '';
     BurrowUI.start({ ...o, pull: '.bu-btn:not([aria-disabled=true]),.bu-btn2,.bu-btn3,.bu-tab:not(#tree *)' }); // it leaves alone what it doesn't know
   }
-  BurrowUI.setSkin(localStorage.getItem('skin') || 'burrow');
+  BurrowUI.setSkin(localStorage.getItem('skin') || 'burrow'); BurrowUI.setGlass(localStorage.getItem('glass'), localStorage.getItem('clear'));
   // While someone writes, everything holds still, even with the pointer resting on a button. Moving the pointer brings it back.
   document.addEventListener('keydown', (e) => {
     const html = document.documentElement; if ('buStill' in html.dataset || !e.target.closest?.('[data-bu-still]')) return;

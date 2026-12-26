@@ -1,5 +1,11 @@
 # Changelog
 
+## New in 0.8.0:
+
+- Glass has colour. It lies over a gradient you pick in Settings: Aurora, Sunset or Tide
+- Clear glass lets more of that colour through
+- Small print and marks in Glass are lighter, so they read easier
+
 ## New in 0.7.0:
 
 - Every screen has a new, quieter look: fewer boxes, one clear button, and words instead of symbols. Your books, files and exports stay exactly as they were

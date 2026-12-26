@@ -534,22 +534,24 @@
       const pick = (id, label, field, list, now) => `<label class="bu-opt"><span>${label}</span><select id="${id}" name="${field}" class="bu-field">${list.map(([k, t]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
       const onOff = (field, label, more = '') => `<label class="bu-opt"><span>${label}${more && `<small>${more}</small>`}</span><input type="checkbox" role="switch" class="bu-switch" name="${field}"${s[field] ? ' checked' : ''}></label>`;
       const fold = (label, body, more = '') => `<div class="bu-fold"><button type="button" class="bu-head" aria-expanded="false">${label}${more && `<small>${more}</small>`}</button><div class="bu-body"><div>${body}</div></div></div>`;
-      const skins = Object.entries(window.BurrowUI.SKINS), thread = window.BurrowUI.readColour(s.colour);
+      const skins = Object.entries(window.BurrowUI.SKINS), thread = window.BurrowUI.readColour(s.colour), backs = window.BurrowUI.BACKS, back = Object.hasOwn(backs, s.glassBack) ? s.glassBack : 'aurora';
       const r = await ask({
         ready(d) { // shows the look as you pick it; Cancel puts it back
           if (s.embedded) return;
-          const now = () => ({ skin: d.querySelector('[name=skin]:checked')?.value, theme: d.querySelector('[name=theme]').value, colour: d.querySelector('[name=colour]').value, calm: d.querySelector('[name=calm]').checked, magnetic: d.querySelector('[name=magnetic]').checked });
-          const fit = (o) => { d.querySelector('#lightdark').hidden = !['notebook', 'paper'].includes(o.skin); look(o); };
+          const now = () => ({ skin: d.querySelector('[name=skin]:checked')?.value, theme: d.querySelector('[name=theme]').value, glassBack: d.querySelector('[name=glassBack]').value, glassClear: d.querySelector('[name=glassClear]').checked, colour: d.querySelector('[name=colour]').value, calm: d.querySelector('[name=calm]').checked, magnetic: d.querySelector('[name=magnetic]').checked });
+          const fit = (o) => { d.querySelector('#lightdark').hidden = !['notebook', 'paper'].includes(o.skin); d.querySelector('#behind').hidden = o.skin !== 'glass'; look(o); };
           fit(now()); d.addEventListener('change', (e) => { if (e.target.closest('#looking')) fit(now()); });
-          d.querySelector('.bu-swatches').addEventListener('click', (e) => {
+          for (const w of d.querySelectorAll('.bu-swatches')) w.addEventListener('click', (e) => {
             const b = e.target.closest('button'); if (!b) return;
             for (const x of b.parentElement.children) x.setAttribute('aria-pressed', x === b);
-            d.querySelector('[name=colour]').value = b.dataset.colour; fit(now());
+            w.nextElementSibling.value = b.dataset.buGlass ?? b.dataset.colour; fit(now());
           });
         },
         title: 'Settings', actions: [['ok', 'Save settings'], ['', 'Cancel']],
         body: `${s.embedded ? '' : `<div id="looking"><p class="lb">Look</p><div id="s0" role="radiogroup" aria-label="Look">${skins.map(([k, t]) => `<label class="bu-check"><input type="radio" name="skin" value="${k}"${k === s.skin ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>
 <div id="lightdark">${pick('s1', 'Light or dark', 'theme', [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}</div>
+<div id="behind"><div class="bu-opt"><span>Behind the glass</span><span id="s5" class="bu-swatches" role="group" aria-label="Behind the glass">${Object.entries(backs).map(([k, n]) => `<button type="button" data-bu-glass="${k}" aria-label="${n}" title="${n}" aria-pressed="${k === back}"></button>`).join('')}</span><input type="hidden" name="glassBack" value="${back}"></div>
+${onOff('glassClear', 'Clear glass', 'A lighter tint, so more of the colour shows')}</div>
 <div class="bu-opt"><span>The thread’s colour<small>The line that marks where you are</small></span><span id="s4" class="bu-swatches" role="group" aria-label="The thread’s colour">${THREADS.map(([c, n]) => `<button type="button" data-colour="${c}"${c && ` style="background:${c}"`} aria-label="${n}" title="${n}" aria-pressed="${c === thread}"></button>`).join('')}</span><input type="hidden" name="colour" value="${esc(s.colour)}"></div>
 ${onOff('calm', 'No movement', 'Everything jumps straight to where it ends up')}${onOff('magnetic', 'Magnetic pull', 'Buttons lean toward the pointer')}</div><p class="lb">Writing</p>`}
 ${pick('s2', 'Writing font', 'font', s.fonts.map(f => [f, f]), s.font)}<label class="bu-opt"><span>Text size<small>14 to 30</small></span><input id="s3" name="size" class="bu-field" type="number" min="14" max="30" value="${s.size}"></label>
@@ -560,7 +562,7 @@ ${fold('Books folder and version', `<p>${esc(s.folder)}</p><p>Version ${esc(shel
 ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div class="bu-rows">${probs.map(p => `<div class="bu-row"><div>${esc(p.where)}: ${esc(p.msg)}<small>${esc(when(p.last))}</small></div></div>`).join('')}</div></div><div class="bu-acts"><button type="button" class="bu-btn2" data-v="clear">Clear the list</button></div>`) : ''}`,
       });
       if (!r.action) { dress(); return; }
-      await setting({ skin: r.skin, calm: r.calm, magnetic: r.magnetic, colour: r.colour, theme: r.theme, font: r.font, size: +r.size, spelling: r.spelling, updates: r.updates, words: r.words.split('\n') }); editor?.respell();
+      await setting({ skin: r.skin, glassBack: r.glassBack, glassClear: r.glassClear, calm: r.calm, magnetic: r.magnetic, colour: r.colour, theme: r.theme, font: r.font, size: +r.size, spelling: r.spelling, updates: r.updates, words: r.words.split('\n') }); editor?.respell();
       if (r.action === 'clear') await host.invoke('clearProblems');
       else if (r.action === 'check') {
         shelf.latest = (await host.invoke('checkUpdate')).latest;

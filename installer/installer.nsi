@@ -32,6 +32,10 @@ SetCompressor /SOLID lzma
 !macroend
 
 Section "Install"
+  ; An update leaves the desktop alone: only a first install adds the icon, so one that was moved or deleted stays that way.
+  StrCpy $R9 "first"
+  IfFileExists "$INSTDIR\${EXE}" 0 +2
+  StrCpy $R9 "update"
   !insertmacro CloseApp
   SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\resources\app"
@@ -39,6 +43,7 @@ Section "Install"
   File "icon.ico"
   WriteUninstaller "$INSTDIR\Uninstall Burrow Writer.exe"
   CreateShortcut "$SMPROGRAMS\Burrow Writer.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico"
+  StrCmp $R9 "update" +2
   CreateShortcut "$DESKTOP\Burrow Writer.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "${APPNAME}"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"

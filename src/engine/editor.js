@@ -135,5 +135,5 @@
       view,
     };
   }
-  window.BWEditor = { createEditor, toDoc, toBlocks };
+  window.BWEditor = { createEditor, toDoc, toBlocks, marks: schema.spec.marks.toObject() };
 }());

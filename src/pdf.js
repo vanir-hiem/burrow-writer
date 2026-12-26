@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
-const { toHtml, esc } = require('./engine/manuscript');
+const { toHtml, inline, esc } = require('./engine/manuscript');
 const { count } = require('./host/docx');
 
 const FONTS = path.join(__dirname, 'engine', 'vendor', 'burrow-ui', 'fonts');
@@ -28,13 +28,18 @@ h1,h2,.by,.brk{text-align:center;text-indent:0}h3{font-size:1em;margin:1em 0 .5e
 ${ms ? `<div class="top"><span>${esc(book.author)}</span><span>about ${about.toLocaleString('en-US')} words</span></div>` : ''}<h1>${esc(book.title)}</h1>${book.author ? `<p class="by">by ${esc(book.author)}</p>` : ''}${ms ? toHtml(book, '#') : toHtml(book)}</html>`;
 }
 
+// A script comes as whole sheets of Courier (script.js), 85 letters by 66 lines, so each one is exactly a US Letter page.
+const scriptPage = ({ title, sheets }) => `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:8.5in 11in;margin:0}*{margin:0}pre{font:12pt/12pt "Courier Prime","Courier New",Courier,monospace;font-variant-ligatures:none;height:11in;overflow:hidden}pre+pre{break-before:page}</style>${sheets.map(s => `<pre>${s.map(inline).join('\n')}</pre>`).join('')}</html>`;
+
 function createPdf({ BrowserWindow, dir, paper }) {
   return async function pdf(book, look) {
     const file = path.join(dir, `burrow-writer-${crypto.randomBytes(8).toString('hex')}.html`);
-    fs.writeFileSync(file, page(book, look), { mode: 0o600 });
+    const script = look === 'script';
+    fs.writeFileSync(file, script ? scriptPage(book) : page(book, look), { mode: 0o600 });
     const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
     try {
       await w.loadFile(file);
+      if (script) return await w.webContents.printToPDF({ pageSize: 'Letter', margins: { top: 0, bottom: 0, left: 0, right: 0 } });
       const edge = (align, t) => `<div style="width:100%;padding:0 1in;text-align:${align};font:10pt 'Times New Roman',serif">${t}<span class="pageNumber"></span></div>`;
       // shortcut: Chromium before 131 can't draw the @page lines, so there the header also shows on the title page; drop this once Burrow Owner is past Electron 33.
       const old = parseInt(process.versions.chrome, 10) < 131 && {
@@ -45,4 +50,4 @@ function createPdf({ BrowserWindow, dir, paper }) {
   };
 }
 
-module.exports = { createPdf, page };
+module.exports = { createPdf, page, scriptPage };

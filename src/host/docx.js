@@ -3,6 +3,7 @@
 // Reads what a novel needs (headings, paragraphs, bold, italic, breaks) and says in `left` what it had to leave out.
 const zip = require('./zip');
 const { normalize, text, countText } = require('../engine/markdown');
+const SC = require('../engine/script');
 
 const NAMED = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const char = (n) => { try { return String.fromCodePoint(n); } catch { return ''; } };
@@ -89,6 +90,8 @@ const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
 const DOC = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
 
+const FIELD = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'; // the page number
+const SIZE = (paper) => (paper === 'a4' ? 'w:w="11906" w:h="16838"' : 'w:w="12240" w:h="15840"');
 const run = (r) => `<w:r>${r.b || r.i ? `<w:rPr>${r.b ? '<w:b/>' : ''}${r.i ? '<w:i/>' : ''}</w:rPr>` : ''}${r.t.split(/([\n\t])/).map(t => (t === '\n' ? '<w:br/>' : t === '\t' ? '<w:tab/>' : t ? `<w:t xml:space="preserve">${x(t)}</w:t>` : '')).join('')}</w:r>`;
 const para = (style, runs) => `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}${runs.map(run).join('')}</w:p>`;
 
@@ -116,20 +119,39 @@ function write(book, look = 'ms', { paper = 'letter' } = {}) {
   const body = (ms ? para('Details', [{ t: `${book.author}\tabout ${about.toLocaleString('en-US')} words` }]) : '')
     + para('Title', [{ t: book.title }]) + (book.author ? para('Byline', [{ t: `by ${book.author}` }]) : '')
     + book.chapters.map(c => para('Heading1', [{ t: c.title }]) + c.scenes.filter(s => s.length).map(s => s.map(block).join('')).join(brk)).join('');
-  const size = paper === 'a4' ? 'w:w="11906" w:h="16838"' : 'w:w="12240" w:h="15840"';
+  const size = SIZE(paper);
   const head = `${[book.author.trim().split(/\s+/).pop(), book.title.toUpperCase()].filter(Boolean).join(' / ')}${ms ? ' / ' : ''}`;
-  const field = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
-  const line = `<w:p><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="${ms ? 'right' : 'center'}"/></w:pPr>${ms ? run({ t: head }) : ''}${field}</w:p>`;
-  const edge = ms ? 'header' : 'footer', tag = ms ? 'hdr' : 'ftr';
+  const line = `<w:p><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="${ms ? 'right' : 'center'}"/></w:pPr>${ms ? run({ t: head }) : ''}${FIELD}</w:p>`;
+  return pack({ book, styles: styles(ms), body, line, edge: ms ? 'header' : 'footer', size, left: 1440 });
+}
+// The files inside every Word file. line: what the header or footer (edge) says; count: the number of the first page.
+function pack({ book, styles: look, body, line, edge, size, left, count: first }) {
+  const tag = edge === 'header' ? 'hdr' : 'ftr';
   return zip.write([
     { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${DOC}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${DOC}styles+xml"/><Override PartName="/word/${edge}1.xml" ContentType="${DOC}${edge}+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
     { name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
     { name: 'docProps/core.xml', data: `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${x(book.title)}</dc:title><dc:creator>${x(book.author)}</dc:creator></cp:coreProperties>` },
     { name: 'word/_rels/document.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}${edge}" Target="${edge}1.xml"/></Relationships>` },
-    { name: 'word/styles.xml', data: styles(ms) },
+    { name: 'word/styles.xml', data: look },
     { name: `word/${edge}1.xml`, data: `${HEAD}<w:${tag} ${NS}>${line}</w:${tag}>` },
-    { name: 'word/document.xml', data: `${HEAD}<w:document ${NS}><w:body>${body}<w:sectPr><w:${edge}Reference w:type="default" r:id="rId2"/><w:pgSz ${size}/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:titlePg/></w:sectPr></w:body></w:document>` },
+    { name: 'word/document.xml', data: `${HEAD}<w:document ${NS}><w:body>${body}<w:sectPr><w:${edge}Reference w:type="default" r:id="rId2"/><w:pgSz ${size}/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>${first === undefined ? '' : `<w:pgNumType w:start="${first}"/>`}<w:titlePg/></w:sectPr></w:body></w:document>` },
   ]);
 }
 
-module.exports = { read, write, count };
+// A script: every line where the printed page has it, with Word turning the pages.
+function writeScript(book, lines, { paper = 'letter', title = true } = {}) {
+  const lay = SC.LAY[book.kind], font = 'Courier New', letter = 144; // a letter is a tenth of an inch, in Word's units
+  const at = (runs, { indent = 0, width = 60, gap = 0, jc = 'left', keep = false, turn = false } = {}) => `<w:p><w:pPr>${keep ? '<w:keepNext/>' : ''}${turn ? '<w:pageBreakBefore/>' : ''}<w:spacing w:before="${gap * 240}" w:after="0" w:line="240" w:lineRule="exact"/><w:ind w:left="${indent * letter}" w:right="${(60 - indent - width) * letter}"/><w:jc w:val="${jc}"/></w:pPr>${runs.map(run).join('')}</w:p>`;
+  const mid = (t, gap) => (t ? at([{ t }], { gap, jc: 'center' }) : ''), show = lines.map(l => ({ l, rows: SC.rows(l, book.kind) })).filter(x => x.rows.length);
+  const front = title ? mid(SC.up(book.title), 16) + mid(book.kind === 'stage' ? 'by' : 'Written by', 2) + mid(book.author, 1) + mid(book.source, 2) + (book.contact ? at([{ t: book.contact }], { gap: 20 }) : '') : '';
+  const body = front + show.map(({ l, rows }, n) => {
+    const [indent, width, gap] = lay[l.k], runs = normalize(rows.flatMap((r, k) => [...(k && /\s/.test(SC.text(l)[r.o - 1]) ? [{ t: ' ' }] : []), ...r.runs]));
+    const centred = book.kind === 'stage' && ['act', 'scene'].includes(l.k), next = show[n + 1]?.l.k;
+    return at(runs, { indent, width, gap: n ? gap : 0, turn: !n && title, jc: centred ? 'center' : l.k === 'transition' && !/IN:$/i.test(SC.text(l)) ? 'right' : 'left', keep: ['act', 'scene'].includes(l.k) || (['character', 'paren'].includes(l.k) && ['paren', 'dialogue'].includes(next)) });
+  }).join('');
+  const look = `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}" w:eastAsia="${font}"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`;
+  const line = `<w:p><w:pPr><w:jc w:val="right"/></w:pPr>${FIELD}${run({ t: '.' })}</w:p>`;
+  return pack({ book, styles: look, body: body || at([]), line, edge: 'header', size: SIZE(paper), left: 2160, count: title ? 0 : 1 });
+}
+
+module.exports = { read, write, writeScript, count, plain, attr, x };

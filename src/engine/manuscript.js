@@ -44,5 +44,5 @@
   const brk = (mark) => `<p class="brk">${mark}</p>`;
   const sceneHtml = (s, mark = '* * *') => s.map(b => (b.type === 'break' ? brk(mark) : b.type === 'h' ? `<h3>${inline(b.runs)}</h3>` : `<p>${inline(b.runs) || '<br/>'}</p>`)).join('');
   const toHtml = (book, mark = '* * *') => book.chapters.map(c => `<section><h2>${esc(c.title)}</h2>${c.scenes.filter(s => s.length).map(s => sceneHtml(s, mark)).join(brk(mark))}</section>`).join('');
-  return { split, fromBook, toMarkdown, toHtml, sceneHtml, esc };
+  return { split, fromBook, toMarkdown, toHtml, sceneHtml, inline, esc };
 }));

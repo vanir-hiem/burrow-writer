@@ -85,5 +85,5 @@
   const text = (k) => (k.runs || []).map(r => r.t).join('');
   const countText = (s) => (s.match(/[^\s—–]+/g) || []).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
   const count = (md) => parse(md).reduce((n, k) => n + countText(text(k)), 0);
-  return { parse, serialize, normalize, count, countText, text };
+  return { parse, serialize, inline, inlineOut, normalize, count, countText, text };
 }));

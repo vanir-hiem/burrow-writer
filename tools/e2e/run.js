@@ -19,6 +19,8 @@ const text = (a) => a.js("document.querySelector('#ed .ProseMirror').innerText")
 const press = async (a, label) => { await a.until(`[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.includes(${JSON.stringify(label)}))`); await a.click('dialog[open] button', label); };
 const picks = (a, o) => { const f = path.join(a.dir, 'picks.json'); let look = {}; try { const p = JSON.parse(read(f)); look = { look: p.look, css: p.css }; } catch { /* none yet */ } fs.writeFileSync(f, JSON.stringify({ ...look, ...o })); };
 const newBook = async (a, title) => { await a.until("document.querySelector('#nt')"); await a.click('#nt'); await a.type(title); await a.click('#na'); await a.type('Ada Quill'); await a.click('[data-a=create]'); await a.until("document.querySelector('#ed .ProseMirror')"); };
+const newScript = async (a, title, kind) => { await a.until("document.querySelector('#nt')"); await a.click('#kinds label', kind); await a.click('#nt'); await a.type(title); await a.click('[data-a=create]'); await a.until("document.querySelector('#ed .ProseMirror')"); };
+const FILM = `Title: LOW WATER\nAuthor: M. Quade\n\n# Act one\n\nEXT. LAKE - DAY\n\n= June measures the lake.\n\n${'A *white* post stands in brown water, far lower than it should be.\n\nJUNE\nEleven feet.\n\nTEO\n(quietly)\nThat’s a church.\n\n'.repeat(8)}TEO\n${'So the rest of it is still down there, with the doors and everything. '.repeat(24)}\n\nINT. KITCHEN - NIGHT\n\n= Dinner.\n\nCold chicken. Teo waits.\n\nGRAN\nEverybody. It was a small town.\n\n# Act two\n\n.The bell\n\n= Gran goes back.\n`;
 const sample = async (a) => { await a.until("document.querySelector('[data-a=sample]')"); await a.click('[data-a=sample]'); await a.until("document.querySelector('#ed p')"); };
 // Every place worth a picture is also checked for old shapes: boxes, pills, words cut off, a second filled button.
 const shot = async (a, name) => { await wait(shots ? 450 : 60); if (shots) await a.shot(path.join(shots, `${name}.png`)); assert.deepEqual(await a.js(`(${burrow.page})()`), [], name); };
@@ -276,6 +278,53 @@ const checks = {
     picks(a, { release: { version: '99.0.0', files: { [name]: 'tampered', [`${name}.sha256`]: `${sum}  ${name}` } } }); await update(); await a.until("document.querySelector('#toast')?.textContent.includes('checksum')"); assert.ok(!fs.existsSync(ran), 'a changed file never runs');
     picks(a, { release: { version: '99.0.0', files: { [name]: 'new version', [`${name}.sha256`]: `${sum}  ${name}` } } }); await a.click('#ed'); await a.type('Last words.'); await update();
     assert.equal(await Promise.race([a.gone.then(() => true), wait(8000).then(() => false)]), true, 'closes'); assert.deepEqual(JSON.parse(read(ran)), [name, '/S', 'new version']); assert.match(scenes(a)[0], /Last words\./);
+  },
+
+  async 'a screenplay: typing, notes, breaks, a force-quit, and the file it leaves'(open) {
+    let a = await open(); await a.size(1360, 860); await newScript(a, 'Low Water', 'A screenplay'); const kind = () => a.js("document.querySelector('#kind').value"), kinds = () => a.js("[...document.querySelectorAll('#ed p')].map(p=>p.className.match(/l-(\\w+)/)[1])");
+    assert.equal(await kind(), 'scene'); await a.type('ext. harrow lake - day\nJune wades out.'); await a.key('Tab'); await a.type('june\nEleven feet.'); await a.key('Tab'); await a.type('counting\nTwo inches.\nCUT TO:\nint. kitchen - night\nint'); await a.type('.');
+    assert.deepEqual(await kinds(), ['scene', 'action', 'character', 'dialogue', 'paren', 'dialogue', 'transition', 'scene', 'scene']); assert.equal(await a.js("document.querySelectorAll('[role=listbox],datalist,#names').length"), 0, 'nothing is offered');
+    await a.type(' lake house - later\nHe waits. [[too long?]]'); await saved(a); await shot(a, 'script');
+    assert.equal(scenes(a)[0], 'EXT. HARROW LAKE - DAY\n\nJune wades out.\n\nJUNE\nEleven feet.\n(counting)\nTwo inches.\n\nCUT TO:\n\nINT. KITCHEN - NIGHT\n\nINT. LAKE HOUSE - LATER\n\nHe waits. [[too long?]]\n');
+    assert.match(fs.readdirSync(path.join(book(a), 'scenes'))[0], /^script-\w{6}\.fountain$/); assert.equal(list(a).format, 2);
+    // everything selected, then typed over, then undone
+    await a.key('a', CTRL); await a.key('Enter'); await a.type('x'); await a.key('z', CTRL); await a.until("document.querySelectorAll('#ed p').length===10"); await a.key('End', CTRL); await a.type(' Nobody.'); await wait(3500); await a.kill();
+    a = await open({ dir: a.dir }); await a.until("document.querySelector('[data-b]')"); await shot(a, 'script-shelf'); await a.click('[data-b]'); await a.until("document.querySelector('#ed p')"); assert.match(await text(a), /Nobody\./); await a.type(' More.'); assert.equal(await a.close(), true); assert.match(scenes(a)[0], /Nobody\. More\./);
+  },
+
+  async 'a script: board, title page, outline, find and replace, snapshots, backups and every export'(open) {
+    const a = await open(), file = path.join(a.dir, 'Low Water.fountain'); fs.writeFileSync(file, FILM); picks(a, { open: file }); await a.size(1360, 860); await a.until("document.querySelector('[data-a=import]')"); await a.click('[data-a=import]'); await a.until("document.querySelector('#ed p')"); await a.until("document.querySelector('#toast')?.textContent.includes('a screenplay')");
+    if (await a.js("document.querySelector('#panel').hidden")) await a.click('[data-a=panel]');
+    const heads = () => a.js("[...document.querySelectorAll('#tree [data-p]')].map(e=>e.textContent.replace(/\\d+$/,''))"); assert.deepEqual(await heads(), ['Act one', 'LAKE - DAY', 'KITCHEN - NIGHT', 'Act two', 'The bell']); assert.equal(list(a).author, 'M. Quade');
+    assert.ok(await a.js("document.querySelectorAll('.pb').length") >= 2, 'page breaks'); await a.click('#tree [data-p]', 'KITCHEN'); await shot(a, 'script-page'); await a.js("document.querySelectorAll('.pb')[1].scrollIntoView({block:'center'})"); await shot(a, 'script-break');
+    await a.js("(e=>{e.value='3';e.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('#sst'))"); await a.click('#ssyn'); await a.key('End', CTRL); await a.type(' Good.'); await wait(400); assert.equal(await a.js("document.activeElement.id"), 'ssyn'); await saved(a); assert.match(scenes(a)[0], /= Dinner\. Good\.\n\n\[\[Stage: Done\]\]/);
+    // the board: write a beat, move it with a button and by dragging, and undo it all on the page
+    await a.click('[data-v=board]'); await a.click('[data-beat]'); await a.type('ext. dock - dusk'); await a.js("document.activeElement.closest('.ic').querySelector('textarea').focus()"); await a.type('They wait.'); await wait(400); await shot(a, 'script-board');
+    assert.deepEqual(await heads(), ['Act one', 'LAKE - DAY', 'KITCHEN - NIGHT', 'DOCK - DUSK', 'Act two', 'The bell']); await a.js("[...document.querySelectorAll('.ic')][2].querySelector('[data-sw=\"1\"]').click()"); await wait(400); assert.deepEqual((await heads()).slice(3), ['Act two', 'DOCK - DUSK', 'The bell']);
+    await a.js(`(()=>{const r=[...document.querySelectorAll('.ic')],from=r[2],to=r[0],dt=new DataTransfer(),b=to.getBoundingClientRect(),f=(t,e)=>t.dispatchEvent(new DragEvent(e,{bubbles:true,cancelable:true,dataTransfer:dt,clientX:b.left+2}));f(from,'dragstart');f(to,'dragover');f(to,'drop');f(from,'dragend')})()`); await wait(400); assert.deepEqual((await heads()).slice(0, 3), ['Act one', 'DOCK - DUSK', 'LAKE - DAY']); await saved(a); assert.match(scenes(a)[0], /^# Act one\n\nEXT\. DOCK - DUSK\n\n= They wait\.\n\nEXT\. LAKE/);
+    await a.click('[data-v=outline]'); await shot(a, 'script-outline'); await a.click('#tree [data-v=title]'); await a.js("document.querySelector('[data-tp=source]').focus()"); await a.type('Based on her novel'); await shot(a, 'script-title'); await saved(a); assert.equal(list(a).source, 'Based on her novel');
+    // find and replace, with undo
+    await a.key('h', CTRL); await a.until("document.querySelector('#fr1')"); await a.type('Teo'); await a.click('#fr2'); await a.type('Leo'); await a.click('[data-fr=caps]'); await a.until("/Replace \\d+/.test(document.querySelector('#fr .bu-btn').textContent)"); await shot(a, 'script-replace'); const before = scenes(a)[0]; await a.click('#fr .bu-btn'); await a.until("document.querySelector('#toast button')"); await saved(a); assert.doesNotMatch(scenes(a)[0], /teo/i); assert.match(scenes(a)[0], /\nLEO\n/);
+    await a.click('#toast button', 'Undo'); await a.until("document.querySelector('#toast')?.textContent.includes('Put back as it was')"); await saved(a); assert.equal(scenes(a)[0], before);
+    // a snapshot, a change from outside, and going back
+    await a.click('[data-v=write]'); await a.key('s', CTRL | SHIFT); await press(a, 'Take snapshot'); await a.until("document.querySelector('[data-compare]')"); await a.click('#ed'); await a.key('End', CTRL); await a.type(' CHANGED'); await a.click('[data-compare]'); await press(a, 'Go back to this snapshot'); await a.until("!document.querySelector('#ed').innerText.includes('CHANGED')"); await saved(a); assert.equal(scenes(a)[0], before);
+    const f = path.join(book(a), 'scenes', fs.readdirSync(path.join(book(a), 'scenes'))[0]); fs.writeFileSync(f, 'INT. ELSEWHERE - DAY\n'); await a.click('#ed p'); await a.key('End', CTRL); await a.type('!'); await press(a, 'Use the other version'); await a.until("document.querySelector('#ed').innerText.includes('ELSEWHERE')||document.querySelector('#ed').innerText.includes('Elsewhere')");
+    await a.click('[data-a=saved]'); await a.until("document.querySelector('dialog[open] [data-v]')"); await a.js("document.querySelector('dialog[open] [data-v]').click()"); await press(a, 'Go back'); await a.until("document.querySelectorAll('#tree [data-n0]').length>=3");
+    // out: the PDF has the pages the screen counts
+    const n = await a.js("+document.querySelector('#stat span').textContent.match(/of (\\d+)/)[1]"); await a.click('[data-a=export]'); await shot(a, 'script-export'); const got = path.join(a.dir, 'out'); picks(a, { save: got });
+    const out = async (k) => { fs.rmSync(got, { force: true }); await a.js(`document.querySelector('[name=sf][value=${k}]').click()`); await a.click('#export .bu-big'); for (let i = 0; i < 100 && !(fs.existsSync(got) && fs.statSync(got).size); i++) await wait(100); await wait(200); return fs.readFileSync(got); };
+    const pdf = (await out('pdf')).toString('latin1'); assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length, n + 1, 'the title page and every page'); if (shots) fs.copyFileSync(got, path.join(shots, 'script.pdf'));
+    assert.match((await out('fdx')).toString(), /<Paragraph Type="Scene Heading">/); assert.match((await out('fountain')).toString(), /^Title: LOW WATER\nCredit: Written by\nAuthor: M\. Quade/);
+    // as a play instead
+    await a.click('[data-a=write]'); await a.click('[data-a=aboutBook]'); await a.js("document.querySelector('#bk').value='stage'"); await press(a, 'Save'); await a.until("document.querySelector('#sheet.stage')"); await shot(a, 'script-stage'); await a.click('[data-a=export]'); assert.equal((await out('word')).subarray(0, 2).toString(), 'PK'); if (shots) fs.copyFileSync(got, path.join(shots, 'script.docx'));
+    await a.click('[data-a=write]'); await a.size(420, 800); await shot(a, 'script-narrow');
+  },
+
+  async 'a 200 page script stays quick'(open) {
+    const a = await open(), file = path.join(a.dir, 'Long.fountain'); fs.writeFileSync(file, Array.from({ length: 260 }, (_, i) => `INT. ROOM ${i} - DAY\n\nShe looks at the door for a long time, and then at the window.\n\n${'JUNE\nHow long has it been like this, and why did nobody say so?\n\nTEO\nA while.\n\n'.repeat(5)}`).join('')); picks(a, { open: file }); await a.until("document.querySelector('[data-a=import]')");
+    const t0 = Date.now(); await a.click('[data-a=import]'); await a.until("document.querySelectorAll('#ed p').length>5000", 20000); const opened = Date.now() - t0;
+    await a.key('End', CTRL); await a.js("(()=>{window.gaps=[];let l=performance.now();(function f(n){gaps.push(n-l);l=n;requestAnimationFrame(f)})(l)})()"); await a.type('Quick brown words. '.repeat(8)); await wait(1200); const worst = await a.js('Math.max(...gaps.slice(2))'), n = await a.js("document.querySelector('#stat span').textContent"); await saved(a);
+    assert.ok(opened < 8000 && worst < 250, `opened ${opened}, worst frame ${worst}`); return `${n}, opens in ${opened} ms, slowest frame while typing ${Math.round(worst)} ms`;
   },
 
   async 'a 150,000 word book stays quick'(open) {

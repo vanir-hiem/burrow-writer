@@ -1,22 +1,25 @@
 'use strict';
 // The screens: the shelf (first run and all books), the writing page, the corkboard, the outline, notes, find and replace, and export.
-// Talks to the outside only through window.host, so another app can show the same screens.
+// A script's own screens are in scriptview.js. Talks to the outside only through window.host, so another app can show the same screens.
 (function () {
-  const { esc, ask, toast, look } = window.UI, MD = window.BWMarkdown, MS = window.BWManuscript, RP = window.BWReplace, host = window.host;
+  const { esc, ask, toast, look } = window.UI, MD = window.BWMarkdown, MS = window.BWManuscript, RP = window.BWReplace, SC = window.BWScript, host = window.host;
   const $ = (s) => document.querySelector(s), num = (n) => Math.round(n).toLocaleString();
   const STAGES = ['To write', 'First draft', 'Revised', 'Done'];
   const COLOURS = [['#22252d', 'Black'], ['#233a80', 'Blue'], ['#a3293d', 'Red'], ['#1f6b52', 'Green']];
+  // A script is punched pages between card covers, held by two brass fasteners. These are its card colours.
+  const STOCK = [['#f4f1e6', 'White'], ['#bcd3e6', 'Blue'], ['#f3dc8e', 'Yellow'], ['#eebfc4', 'Pink']], coloursOf = (kind) => (kind ? STOCK : COLOURS);
+  const WHAT = { '': ['A novel', 'Novel', 'Untitled novel'], screen: ['A screenplay', 'Screenplay', 'Untitled script'], stage: ['A stage play', 'Stage play', 'Untitled play'] };
   const STACK = { Literata: 'Literata,Georgia,serif', Georgia: 'Georgia,serif', 'Times New Roman': '"Times New Roman",Times,serif', 'Atkinson Hyperlegible': '"Atkinson Hyperlegible",Verdana,sans-serif', 'Courier New': '"Courier New",monospace' };
   const THREADS = [['', 'The look’s own'], ['#ff4fd8', 'Pink'], ['#ffb347', 'Amber'], ['#7dff6a', 'Lime'], ['#c78bff', 'Violet'], ['#ff7a90', 'Rose']];
   const SAMPLE = 'Low Water';
 
   let shelf = { books: [], settings: {}, version: '', latest: null };
-  let S = null; // the open book: { id, book, texts, notes, counts, sel, states, stale, note, beside, pics }
+  let S = null; // the open book: { id, book, texts, notes, counts, sel, states, stale, note, beside, pics }. A script's text is its one scene, and pm its page
   let view = 'shelf', editor = null, query = '', tip = 0, focus = false;
-  const inBook = () => ['write', 'board', 'outline', 'note', 'replace'].includes(view);
+  const inBook = () => ['write', 'board', 'outline', 'note', 'replace', 'title'].includes(view), isScript = () => !!S?.book.kind;
   const show = { binder: innerWidth > 900, panel: innerWidth > 1300, tab: 'scene', list: 'scenes' };
   const out = { format: 'word', look: 'ms', skip: [] };
-  const blank = () => ({ title: '', color: COLOURS[2][0] });
+  const blank = () => ({ title: '', color: COLOURS[2][0], kind: '' });
   let draft = blank();
 
   const day = (t = new Date()) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
@@ -30,7 +33,7 @@
   const cur = () => scenes().find(s => s.id === S.sel);
   const place = (sid) => { for (const c of S.book.chapters) { const k = c.scenes.findIndex(s => s.id === sid); if (k >= 0) return [c, k]; } return null; };
   const total = (list) => list.reduce((n, s) => n + (S.counts[s.id] || 0), 0);
-  const name = (s) => s.title || 'Untitled scene';
+  const name = (s) => s.title || (isScript() ? S.book.title : 'Untitled scene');
   const fail = (e) => toast(e.message);
 
   // ---- saving: whatever changed goes to disk under a second after a pause, and at least every 3 seconds ----
@@ -110,18 +113,19 @@
   let counting = null;
   function tally() {
     clearTimeout(counting); counting = null;
-    const sid = editor?.current(); if (!S || !sid || !S.stale) return;
-    S.stale = false; S.texts[sid] = editor.markdown();
+    if (!S?.stale) return; const sid = isScript() ? S.sel : editor?.current(); if (!sid) return; // a script also changes on its beat board
+    S.stale = false; S.texts[sid] = isScript() ? SV.text() : editor.markdown();
     const n = MD.count(S.texts[sid]), d = day(), was = S.counts[sid] || 0;
     if (n !== was) { S.counts[sid] = n; S.book.days[d] = Math.max(0, (S.book.days[d] || 0) + n - was); bookDirty = true; }
     const s = cur();
     if (s && !s.stage && n) { s.stage = 1; bookDirty = true; drawPanel(); }
+    if (isScript() && show.tab === 'scene' && !$('#panel').contains(document.activeElement)) drawPanel();
     drawTree(); drawStat(); if (S.beside === sid) drawBeside();
   }
   function typed(sid) { S.stale = true; changed(sid); counting = counting || setTimeout(tally, 250); }
   function setText(sid, md) {
     S.texts[sid] = md; S.counts[sid] = MD.count(md);
-    if (S.sel === sid && view === 'write') { S.stale = false; editor.replace(sid, md); } else S.states.delete(sid);
+    if (isScript()) { S.stale = false; SV.reset(); if (!editor && inBook()) draw(); } else if (S.sel === sid && view === 'write') { S.stale = false; editor.replace(sid, md); } else S.states.delete(sid);
     drawTree(); drawStat(); if (S.beside === sid) drawBeside();
   }
 
@@ -141,7 +145,7 @@
       if (a.action !== 'open') return;
       r = await host.invoke('open', { id, force: true });
     }
-    tip = isNew && !shelf.settings.tipsDone ? 1 : 0; load(r);
+    tip = isNew && !r.book.kind && !shelf.settings.tipsDone ? 1 : 0; load(r);
     if (isNew) editor.focus(); else editor.toEnd();
   }
   async function leaveBook() {
@@ -150,12 +154,12 @@
   }
 
   // ---- drawing ----
-  const cover = (c, inner = '') => `<span class="cover" data-bu-object style="--c:${esc(c)}">${inner}</span>`;
+  const cover = (c, inner = '', kind = '') => `<span class="cover${kind && ' stock'}" data-bu-object style="--c:${esc(c)}">${inner}</span>`;
   function draw() {
     document.title = S ? `${S.book.title} – Burrow Writer` : 'Burrow Writer';
     drawTop(); $('#binder').hidden = !inBook() || !show.binder; setFocus(false);
     if (inBook()) drawTree();
-    if (view === 'write') drawWrite(); else if (view === 'note') drawNote(); else if (view === 'replace') drawReplace(); else if (inBook()) drawPlan(); else if (view === 'export') drawExport(); else drawShelf();
+    if (isScript() && view === 'write') { editor = SV.drawPage(); type(); drawStat(); marks(); } else if (isScript() && ['board', 'outline', 'title', 'export'].includes(view)) SV.draw(); else if (view === 'write') drawWrite(); else if (view === 'note') drawNote(); else if (view === 'replace') drawReplace(); else if (inBook()) drawPlan(); else if (view === 'export') drawExport(); else drawShelf();
     $('#first,#outline,#export,#fr')?.classList.add('bu-page'); // pages rise in, except where someone writes
     drawPanel(); drawBeside();
   }
@@ -163,6 +167,7 @@
     const t = $('#top'), on = inBook(); t.hidden = !S; if (!S) return;
     for (const e of t.querySelectorAll('[data-book]')) e.hidden = !on;
     t.querySelector('[data-a=write]').hidden = on; t.querySelector('[data-a=binder]').setAttribute('aria-pressed', show.binder); t.querySelector('.name').textContent = S.book.title;
+    const sc = isScript(); t.querySelector('[data-v=board]').textContent = sc ? 'Beat board' : 'Corkboard'; t.querySelector('[data-a=binder]').textContent = sc ? 'Scenes' : 'Chapters'; $('#binder [data-a=addChapter]').textContent = sc ? 'Add act' : 'Add chapter';
     for (const b of t.querySelectorAll('[data-v]')) b.setAttribute('aria-current', b.dataset.v === view);
     t.querySelector('[data-a=export]').className = view === 'replace' ? 'bu-btn2' : 'bu-btn'; // there, Replace is the page's one filled button
   }
@@ -173,11 +178,11 @@
   }
   function drawTree() {
     if (!S) return;
-    const t = $('#tree'), on = document.activeElement?.closest?.('#tree [data-s],#tree [data-n]')?.dataset, at = on?.s || on?.n, isNotes = show.list === 'notes';
+    const t = $('#tree'), on = document.activeElement?.closest?.('#tree [data-s],#tree [data-n],#tree [data-p]')?.dataset, at = on?.s || on?.n || on?.p, isNotes = show.list === 'notes';
     for (const b of document.querySelectorAll('#listing button')) b.setAttribute('aria-current', b.dataset.list === show.list);
-    $('#binder footer').hidden = isNotes; $('#find').placeholder = isNotes ? 'Find in your notes' : 'Find in the whole book'; $('#find').setAttribute('aria-label', $('#find').placeholder);
-    t.innerHTML = isNotes ? drawNotes() : sceneList();
-    if (at) t.querySelector(`[data-s="${at}"],[data-n="${at}"]`)?.focus();
+    $('#binder footer').hidden = isNotes; $('#find').placeholder = isNotes ? 'Find in your notes' : isScript() ? 'Find in the script' : 'Find in the whole book'; $('#find').setAttribute('aria-label', $('#find').placeholder);
+    t.innerHTML = isNotes ? drawNotes() : isScript() ? SV.tree() : sceneList();
+    if (at) t.querySelector(`[data-s="${at}"],[data-n="${at}"],[data-p="${at}"]`)?.focus();
   }
   function sceneList() {
     const q = query.toLowerCase(); let hits = 0;
@@ -224,6 +229,7 @@
   function marks() { for (const k of ['bold', 'italic']) $(`#tools [data-x=${k}]`)?.setAttribute('aria-pressed', !!editor?.active(k)); }
   function drawStat() {
     const e = $('#stat'); if (!e || !S) return;
+    if (isScript()) { e.innerHTML = SV.stat(); drawState(); return; }
     const t = S.book.days[day()] || 0, g = S.book.goal;
     e.innerHTML = `<span>${view === 'write' ? `${num(S.counts[S.sel] || 0)} words in this scene` : `${num(total(scenes()))} words in the book`}</span><button class="goal" data-a="goals"><span class="bu-meter"><i style="width:${Math.min(100, t / g * 100)}%"></i></span>${t >= g ? `Today’s goal met: ${num(t)} words` : `${num(t)} of ${num(g)} words today`}</button><button class="r" data-a="saved"></button>`;
     drawState();
@@ -233,6 +239,7 @@
   async function drawPanel() {
     const e = $('#panel'); e.hidden = !(S && view === 'write' && show.panel); if (e.hidden) return;
     const s = cur(), put = (html) => { for (const b of e.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', b.dataset.tab === show.tab); $('#detail').innerHTML = html; };
+    if (show.tab === 'scene' && isScript()) { put(SV.panel()); return; }
     if (show.tab === 'scene') {
       put(`<label for="syn">What happens</label><textarea id="syn" class="bu-field" rows="5" maxlength="5000">${esc(s.synopsis)}</textarea>
 <label for="stage">Stage</label><select id="stage" class="bu-field">${STAGES.map((t, k) => `<option value="${k}"${k === s.stage ? ' selected' : ''}>${t}</option>`).join('')}</select>
@@ -242,7 +249,7 @@
     let list; try { list = await host.invoke('snapshots', { id: S.id, sid: s.id }); } catch (x) { fail(x); return; }
     if (!S || cur() !== s || show.tab !== 'snaps') return; // moved on while reading
     S.snaps = list;
-    put(`${list.length ? `<div class="bu-rows">${list.map((n, k) => `<div class="bu-row"><div><b>${esc(n.name)}</b><small>${esc(when(n.at))}, ${num(MD.count(n.text))} words</small></div><div class="bu-acts"><button class="bu-btn2" data-compare="${k}">Compare</button></div></div>`).join('')}</div>` : '<p class="mute">No snapshots of this scene yet. Take one before a rewrite and you can always return to it.</p>'}<button class="bu-btn2" data-a="snapshot">Take snapshot</button>`);
+    put(`${list.length ? `<div class="bu-rows">${list.map((n, k) => `<div class="bu-row"><div><b>${esc(n.name)}</b><small>${esc(when(n.at))}, ${num(MD.count(n.text))} words</small></div><div class="bu-acts"><button class="bu-btn2" data-compare="${k}">Compare</button></div></div>`).join('')}</div>` : `<p class="mute">No snapshots of this ${isScript() ? 'script' : 'scene'} yet. Take one before a rewrite and you can always return to it.</p>`}<button class="bu-btn2" data-a="snapshot">Take snapshot</button>`);
   }
 
   // ---- notes: people, places and research ----
@@ -275,7 +282,7 @@
     e.hidden = $('#split').hidden = !on; $('#tools [data-a=split]')?.setAttribute('aria-pressed', on);
     if (!on) { e.innerHTML = ''; e.dataset.shown = ''; return; }
     const opt = (id, t) => `<option value="${id}"${id === S.beside ? ' selected' : ''}>${esc(t)}</option>`, group = (t, list) => (list.length ? `<optgroup label="${esc(t)}">${list.join('')}</optgroup>` : '');
-    const list = KINDS.map(([k, t]) => group(t, S.notes.filter(x => x.kind === k).map(x => opt(x.id, noteName(x))))).join('') + S.book.chapters.map(c => group(c.title, c.scenes.map(x => opt(x.id, name(x))))).join('');
+    const list = KINDS.map(([k, t]) => group(t, S.notes.filter(x => x.kind === k).map(x => opt(x.id, noteName(x))))).join('') + (isScript() ? [] : S.book.chapters).map(c => group(c.title, c.scenes.map(x => opt(x.id, name(x))))).join('');
     if (e.dataset.shown === S.beside) { // keep the note's cursor and the scroll where they are
       $('#bpick').innerHTML = list; const r = $('#beside .read'); if (r) r.innerHTML = readable(s.id); return;
     }
@@ -297,14 +304,14 @@
   // Every place a match can be: { key, where, blocks, get, set }. Everything but a scene's text is plain text.
   function spots() {
     const plainOf = (key, where, get, set) => ({ key, where, get, set, blocks: [{ type: 'p', runs: [{ t: get() }] }], plain: true });
-    return [...S.book.chapters.flatMap(c => [
+    return [...(isScript() ? SV.spots(plainOf) : S.book.chapters.flatMap(c => [
       plainOf(`c${c.id}`, `${c.title} (chapter name)`, () => c.title, (t) => { c.title = t.trim() || 'Untitled chapter'; changed(); }),
       ...c.scenes.flatMap(s => {
         const at = `${c.title}, ${name(s)}`;
         return [plainOf(`t${s.id}`, `${at} (title)`, () => s.title, (t) => { s.title = t; changed(); }),
           plainOf(`y${s.id}`, `${at} (what happens)`, () => s.synopsis, (t) => { s.synopsis = t; changed(); }),
           { key: `s${s.id}`, where: at, get: () => S.texts[s.id], set: (md) => { setText(s.id, md); changed(s.id); }, blocks: blocksOf(s.id) }];
-      })]),
+      })])),
     ...(fr.notes ? S.notes.flatMap(n => [plainOf(`h${n.id}`, `Notes, ${noteName(n)} (title)`, () => n.title, (t) => { n.title = t; noteChanged(n.id); }),
       plainOf(`n${n.id}`, `Notes, ${noteName(n)}`, () => n.text, (t) => { n.text = t; noteChanged(n.id); })]) : [])];
   }
@@ -339,7 +346,7 @@
     const rx = RP.pattern(fr.find, fr), list = matches(), n = ticked(list), was = [];
     for (const p of list) {
       const blocks = RP.replace(p.blocks, rx, (w) => turned(p, w), (k) => !fr.skip.has(`${p.key}:${k}`)); if (blocks.every((x, k) => x === p.blocks[k])) continue;
-      const old = p.get(); p.set(p.plain ? MD.text(blocks[0]) : MD.serialize(blocks)); was.push([p, old, p.get()]);
+      const old = p.get(); p.set(p.join ? p.join(blocks) : p.plain ? MD.text(blocks[0]) : MD.serialize(blocks)); was.push([p, old, p.get()]);
     }
     fr.skip.clear(); if (view === 'replace') drawHits(); drawTop(); drawTree();
     toast(`${fr.to ? 'Replaced' : 'Removed'} ${num(n)}`, 'Undo', () => {
@@ -354,15 +361,16 @@
     if ($('#nt')) draft = { ...draft, title: $('#nt').value, author: $('#na').value };
     const at = $('#view').contains(document.activeElement) ? document.activeElement : null, caret = [at?.selectionStart, at?.selectionEnd, at?.selectionDirection], top = $('#first')?.scrollTop;
     const same = at && (at.id ? `#${at.id}` : ['a', 'b', 'c'].filter(k => at.dataset[k]).map(k => `[data-${k}="${CSS.escape(at.dataset[k])}"]`)[0]);
-    const any = shelf.books.length, book = (at, color, title, more = '') => `<button ${at} title="${esc(title)}">${cover(color)}<span><b>${esc(title)}</b>${more}</span></button>`;
-    $('#view').innerHTML = `<div id="first"><div id="big">${cover(draft.color, `<span class="label"><input id="nt" aria-label="Title" maxlength="120" placeholder="Untitled novel" value="${esc(draft.title)}"><input id="na" aria-label="Written by" maxlength="120" placeholder="Your name" value="${esc(draft.author ?? shelf.settings.author)}"></span>`)}</div>
-<div id="start"><h1 class="bu-say">${any ? 'Start a new book.' : 'Put your name on it.'}</h1><p class="bu-quiet">Fill in the label, pick a cover and start writing. You can change all of it later.</p>
-<p class="lb">Cover colour</p><div class="bu-swatches" role="group" aria-label="Cover colour">${COLOURS.map(([c, n]) => `<button data-c="${c}" style="background:${c}" aria-label="${n}" title="${n}" aria-pressed="${c === draft.color}"></button>`).join('')}</div><button class="bu-btn bu-big" data-a="create">Open the book</button>
-<h2>${any ? 'Or carry on with' : 'Or look around first'}</h2><div class="shelf">${shelf.books.map(b => book(`data-b="${esc(b.id)}"`, b.color, b.title)).join('')}${shelf.books.some(b => b.title === SAMPLE) ? '' : book('data-a="sample"', '#233a80', SAMPLE, '<small>Sample novel</small>')}</div>
-<div class="bu-acts"><button class="bu-btn2" data-a="import">Bring in a Word or Markdown file</button>${shelf.latest ? `<button class="bu-btn2" data-a="update">Version ${esc(shelf.latest)} is out</button>` : ''}<button class="bu-btn3" data-a="settings">Settings</button></div>
+    const any = shelf.books.length, sc = draft.kind, book = (at, color, title, more = '', kind = '') => `<button ${at} title="${esc(title)}">${cover(color, '', kind)}<span><b>${esc(title)}</b>${more}</span></button>`;
+    $('#view').innerHTML = `<div id="first"><div id="big">${cover(draft.color, `<span class="label"><input id="nt" aria-label="Title" maxlength="120" placeholder="${WHAT[sc][2]}" value="${esc(draft.title)}"><input id="na" aria-label="Written by" maxlength="120" placeholder="Your name" value="${esc(draft.author ?? shelf.settings.author)}"></span>`, sc)}</div>
+<div id="start"><h1 class="bu-say">${any ? `Start a new ${sc ? 'script' : 'book'}.` : 'Put your name on it.'}</h1><p class="bu-quiet">Fill in the ${sc ? 'title' : 'label'}, pick a cover and start writing. You can change all of it later.</p>
+<p class="lb" id="what">What are you writing?</p><div id="kinds" role="radiogroup" aria-labelledby="what">${Object.entries(WHAT).map(([k, [t]]) => `<label class="bu-check"><input type="radio" name="nk" id="nk-${k}" value="${k}"${k === sc ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>
+<p class="lb">Cover colour</p><div class="bu-swatches" role="group" aria-label="Cover colour">${coloursOf(sc).map(([c, n]) => `<button data-c="${c}" style="background:${c}" aria-label="${n}" title="${n}" aria-pressed="${c === draft.color}"></button>`).join('')}</div><button class="bu-btn bu-big" data-a="create">Open the ${sc ? 'script' : 'book'}</button>
+<h2>${any ? 'Or carry on with' : 'Or look around first'}</h2><div class="shelf">${shelf.books.map(b => book(`data-b="${esc(b.id)}"`, b.color, b.title, `<small>${WHAT[b.kind || ''][1]}</small>`, b.kind)).join('')}${shelf.books.some(b => b.title === SAMPLE && !b.kind) ? '' : book('data-a="sample"', '#233a80', SAMPLE, '<small>Sample novel</small>')}</div>
+<div class="bu-acts"><button class="bu-btn2" data-a="import">Bring in a Word, Markdown, Fountain or Final Draft file</button>${shelf.latest ? `<button class="bu-btn2" data-a="update">Version ${esc(shelf.latest)} is out</button>` : ''}<button class="bu-btn3" data-a="settings">Settings</button></div>
 <p class="mute">No account, no AI, no internet needed. Each book is a folder of ordinary files in ${esc(shelf.settings.folder)}.</p></div></div>`;
     if (top) $('#first').scrollTop = top;
-    const now = same && $('#view').querySelector(same); if (now) { now.focus({ preventScroll: true }); if (at.id) now.setSelectionRange(...caret); }
+    const now = same && $('#view').querySelector(same); if (now) { now.focus({ preventScroll: true }); if (at.id && at.type !== 'radio') now.setSelectionRange(...caret); }
   }
 
   const styled = () => ['word', 'pdf'].includes(out.format);
@@ -421,11 +429,12 @@
     focus() { setFocus(!focus); editor.focus(); },
     binder() { show.binder = !show.binder; if (show.binder && innerWidth <= 760 && show.panel) A.panel(); $('#binder').hidden = !show.binder; drawTop(); },
     panel() { if (S.beside) { S.beside = null; show.panel = false; drawBeside(); } show.panel = !show.panel; if (show.panel && innerWidth <= 760 && show.binder) A.binder(); $('#tools [data-a=panel]')?.setAttribute('aria-pressed', show.panel); drawPanel(); },
-    addScene: () => newScene(),
+    addScene: () => (isScript() ? SV.addScene() : newScene()),
     // Its button is not the form's own, so that Enter elsewhere in the form can't press it.
     replaceAll() { clearTimeout(looking); return doReplace(); },
     replace() { turnTo('replace'); $('#fr1').focus(); $('#fr1').select(); },
     split() {
+      if (!S.beside && isScript() && !S.notes.length) { toast('Nothing to show beside the script yet. Add a note, a picture or a PDF under Notes first.'); return; }
       if (S.beside) { setSplit(null); editor.focus(); return; }
       setSplit((noteOf(S.lastBeside) || S.notes[0] || scenes().find(s => s.id !== S.sel) || cur()).id);
     },
@@ -442,6 +451,7 @@
       });
     },
     async addChapter() {
+      if (isScript()) { SV.addAct(); return; }
       const r = await ask({ title: 'Add a chapter', body: `<label for="cn">Chapter name</label><input class="bu-field" id="cn" name="title" maxlength="200" value="Chapter ${S.book.chapters.length + 1}">`, actions: [['ok', 'Add chapter'], ['', 'Cancel']] });
       if (!r.action) return;
       const c = { id: newId(), title: r.title.trim() || 'Untitled chapter', scenes: [] };
@@ -467,8 +477,8 @@
     bigger: () => setting({ size: shelf.settings.size + 1 }),
     async snapshot() {
       tally(); const s = cur();
-      if (!S.counts[s.id]) { toast('This scene is empty, so there is nothing to keep yet.'); return; }
-      const r = await ask({ title: 'Take a snapshot', body: '<p>Keeps this scene exactly as it is now, so you can come back to it.</p><label for="sn">Name</label><input class="bu-field" id="sn" name="name" maxlength="60" value="Snapshot">', actions: [['ok', 'Take snapshot'], ['', 'Cancel']] });
+      if (!S.counts[s.id]) { toast(`This ${isScript() ? 'script' : 'scene'} is empty, so there is nothing to keep yet.`); return; }
+      const r = await ask({ title: 'Take a snapshot', body: `<p>Keeps ${isScript() ? 'the whole script' : 'this scene'} exactly as it is now, so you can come back to it.</p><label for="sn">Name</label><input class="bu-field" id="sn" name="name" maxlength="60" value="Snapshot">`, actions: [['ok', 'Take snapshot'], ['', 'Cancel']] });
       if (!r.action) return;
       await host.invoke('snapshot', { id: S.id, sid: s.id, md: S.texts[s.id], name: r.name });
       S.beside = null; drawBeside(); show.panel = true; show.tab = 'snaps'; $('#tools [data-a=panel]')?.setAttribute('aria-pressed', true); drawPanel(); toast('Snapshot taken');
@@ -508,20 +518,23 @@
       if (sure.action && await save()) { load(await host.invoke('restore', { id: S.id, name: b.name })); toast('Book restored. Your newer version is in the list too.'); }
     },
     async aboutBook() {
-      const b = S.book, r = await ask({ title: 'About this book', body: `<label for="bt">Title</label><input class="bu-field" id="bt" name="title" maxlength="120" value="${esc(b.title)}"><label for="ba">Written by</label><input class="bu-field" id="ba" name="author" maxlength="120" value="${esc(b.author)}"><label for="bc">Cover</label><select class="bu-field" id="bc" name="color">${COLOURS.map(([c, n]) => `<option value="${c}"${c === b.color ? ' selected' : ''}>${n}</option>`).join('')}</select>`, actions: [['ok', 'Save'], ['', 'Cancel']] });
+      const b = S.book, r = await ask({ title: `About this ${b.kind ? 'script' : 'book'}`, body: `${b.kind ? `<label for="bk">Kind</label><select class="bu-field" id="bk" name="kind">${['screen', 'stage'].map(k => `<option value="${k}"${k === b.kind ? ' selected' : ''}>${WHAT[k][1]}</option>`).join('')}</select>` : ''}<label for="bt">Title</label><input class="bu-field" id="bt" name="title" maxlength="120" value="${esc(b.title)}"><label for="ba">Written by</label><input class="bu-field" id="ba" name="author" maxlength="120" value="${esc(b.author)}"><label for="bc">Cover</label><select class="bu-field" id="bc" name="color">${coloursOf(b.kind).map(([c, n]) => `<option value="${c}"${c === b.color ? ' selected' : ''}>${n}</option>`).join('')}</select>`, actions: [['ok', 'Save'], ['', 'Cancel']] });
       if (!r.action) return;
-      b.title = r.title.trim() || 'Untitled novel'; b.author = r.author.trim(); b.color = r.color; changed(); drawTop(); if (view === 'export') drawPreview();
+      b.title = r.title.trim() || WHAT[b.kind || ''][2]; b.author = r.author.trim(); b.color = r.color; changed();
+      if (!b.kind) { drawTop(); if (view === 'export') drawPreview(); return; }
+      tally(); if (r.kind !== b.kind) { b.kind = r.kind; S.pm = null; } draw(); editor?.focus();
     },
     async create() {
-      const author = $('#na').value.trim(), { id } = await host.invoke('create', { title: $('#nt').value.trim(), author, color: draft.color });
+      const author = $('#na').value.trim(), { id } = await host.invoke('create', { title: $('#nt').value.trim(), author, color: draft.color, kind: draft.kind });
       shelf.settings.author = author || shelf.settings.author; draft = blank(); await openBook(id, true);
     },
     async sample() { await openBook((await host.invoke('sample')).id); },
     async import() {
       const r = await host.invoke('import'); if (r.cancelled) return;
       await openBook(r.id);
-      if (r.left.length) await ask({ title: 'Brought in, with a few things left out', body: `<p>Burrow Writer keeps text, headings, bold, italics and breaks. Left out: ${esc(r.left.join(', '))}. Your original file hasn’t changed.</p>`, actions: [['ok', 'Got it']] });
-      else toast(`Brought in ${r.chapters === 1 ? '1 chapter' : `${r.chapters} chapters`}. Your original file hasn’t changed.`);
+      const what = r.script ? `a ${WHAT[r.script][1].toLowerCase()}` : r.chapters === 1 ? '1 chapter' : `${r.chapters} chapters`;
+      if (r.left.length) await ask({ title: 'Brought in, with a few things left out', body: `<p>${r.script ? 'Every spoken and described word is here.' : 'Burrow Writer keeps text, headings, bold, italics and breaks.'} Left out: ${esc(r.left.join(', '))}. Your original file hasn’t changed.</p>`, actions: [['ok', 'Got it']] });
+      else toast(`Brought in ${what}. Your original file hasn’t changed.`);
     },
     async update() {
       const r = await ask({ title: `Version ${shelf.latest} is out`, body: '<p>Burrow Writer downloads it, saves your book, and opens again in the new version. It takes about a minute.</p>', actions: [['ok', 'Update and restart'], ['news', 'See what’s new'], ['', 'Not now']] });
@@ -530,7 +543,7 @@
     },
     async settings() {
       const s = shelf.settings, probs = await host.invoke('problems');
-      const keys = [['Ctrl B, Ctrl I', 'Bold, italic'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl Enter', 'Scene break'], ['Ctrl Shift N', 'New scene'], ['Ctrl Shift S', 'Take snapshot'], ['Ctrl Shift F, Esc', 'Focus mode on, off'], ['Ctrl F', 'Find in the whole book'], ['Ctrl H', 'Find and replace'], ['Alt ↑, Alt ↓', 'Move the selected scene in the list']];
+      const keys = [['Ctrl B, Ctrl I', 'Bold, italic'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl Enter', 'Scene break'], ['Ctrl Shift N', 'New scene'], ['Ctrl Shift S', 'Take snapshot'], ['Ctrl Shift F, Esc', 'Focus mode on, off'], ['Ctrl F', 'Find in the whole book'], ['Ctrl H', 'Find and replace'], ['Alt ↑, Alt ↓', 'Move the selected scene in the list'], ['Enter, Tab', 'In a script: the next kind of line'], ['Ctrl 1 to Ctrl 7', 'In a script: heading, action, character, parenthetical, dialogue, transition, act'], ['[[ and ]]', 'In a script: a note to yourself that never prints']];
       const pick = (id, label, field, list, now) => `<label class="bu-opt"><span>${label}</span><select id="${id}" name="${field}" class="bu-field">${list.map(([k, t]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
       const onOff = (field, label, more = '') => `<label class="bu-opt"><span>${label}${more && `<small>${more}</small>`}</span><input type="checkbox" role="switch" class="bu-switch" name="${field}"${s[field] ? ' checked' : ''}></label>`;
       const fold = (label, body, more = '') => `<div class="bu-fold"><button type="button" class="bu-head" aria-expanded="false">${label}${more && `<small>${more}</small>`}</button><div class="bu-body"><div>${body}</div></div></div>`;
@@ -583,7 +596,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
     moved();
   }
   async function compare(k) {
-    tally(); const s = cur(), n = S.snaps[k], split = (t) => MD.parse(t).map(b => (b.type === 'break' ? '* * *' : MD.text(b))), a = split(n.text), z = split(S.texts[s.id]);
+    tally(); const s = cur(), n = S.snaps[k], split = (t) => (isScript() ? SC.read(t).lines.map(SC.text) : MD.parse(t).map(b => (b.type === 'break' ? '* * *' : MD.text(b)))), a = split(n.text), z = split(S.texts[s.id]);
     const col = (x, y) => x.map(p => `<p class="${y.includes(p) ? '' : 'new'}">${esc(p)}</p>`).join('');
     const r = await ask({ title: n.name, wide: true, body: `<p class="mute">Highlighted paragraphs differ between the two.</p><div class="cmp"><div tabindex="0"><h3>Snapshot</h3>${col(a, z)}</div><div tabindex="0"><h3>Now</h3>${col(z, a)}</div></div>`, actions: [['', 'Keep what I have'], ['back', 'Go back to this snapshot']] });
     if (r.action !== 'back') return;
@@ -594,7 +607,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
     const b = form.querySelector('.bu-btn'); if (b.ariaDisabled === 'true') return; b.ariaDisabled = 'true';
     try {
       if (!(await save())) { toast('Your last changes aren’t saved yet. Try again in a moment.'); return; }
-      const r = await host.invoke('export', { id: S.id, ...out });
+      const r = await host.invoke('export', { id: S.id, ...(isScript() ? SV.out : out) });
       if (!r.cancelled) toast(`Exported ${r.file}`, 'Show it', () => host.invoke('showExport'));
     } finally { b.ariaDisabled = 'false'; }
   }
@@ -632,7 +645,7 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'nkind') { noteOf(S.note).kind = t.value; noteChanged(S.note); draw(); $('#nkind').focus(); } else if (t.id === 'bpick') { S.beside = S.lastBeside = t.value; drawBeside(); $('#bpick').focus(); } else if (t.id === 'stage') { cur().stage = +t.value; changed(); } else if (t.name === 'format') { out.format = t.value; $('#looks').hidden = !styled(); drawPreview(); } else if (t.id === 'look') { out.look = t.value; drawPreview(); } else if (t.name === 'ch') { out.skip = t.checked ? out.skip.filter(x => x !== t.value) : [...out.skip, t.value]; drawPreview(); }
+    if (t.name === 'nk') { draft.kind = t.value; draft.color = t.value ? STOCK[0][0] : COLOURS[2][0]; drawShelf(); } else if (t.id === 'nkind') { noteOf(S.note).kind = t.value; noteChanged(S.note); draw(); $('#nkind').focus(); } else if (t.id === 'bpick') { S.beside = S.lastBeside = t.value; drawBeside(); $('#bpick').focus(); } else if (t.id === 'stage') { cur().stage = +t.value; changed(); } else if (t.name === 'format') { out.format = t.value; $('#looks').hidden = !styled(); drawPreview(); } else if (t.id === 'look') { out.look = t.value; drawPreview(); } else if (t.name === 'ch') { out.skip = t.checked ? out.skip.filter(x => x !== t.value) : [...out.skip, t.value]; drawPreview(); }
   });
   document.addEventListener('submit', (e) => { if (e.target.closest('dialog')) return; e.preventDefault(); if (e.target.closest('#export')) run(doExport, e.target); });
   document.addEventListener('keydown', (e) => {
@@ -666,8 +679,8 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
   let dragging = null;
   const clear = () => document.querySelectorAll('.over,.overb').forEach(x => x.classList.remove('over', 'overb'));
   const past = (t, e) => { const r = t.getBoundingClientRect(); return t.matches('.ic') ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2; };
-  const SPOTS = '#tree [data-s],#tree [data-ch],.ic,.addc';
-  document.addEventListener('dragstart', (e) => { const t = e.target.matches?.('#tree [data-s],.ic') && e.target; if (t) { dragging = t.dataset.s; e.dataTransfer.setData('text/x-scene', dragging); e.dataTransfer.effectAllowed = 'move'; } });
+  const SPOTS = '#tree [data-s],#tree [data-ch],.ic[data-s],.addc[data-add]';
+  document.addEventListener('dragstart', (e) => { const t = e.target.matches?.('#tree [data-s],.ic[data-s]') && e.target; if (t) { dragging = t.dataset.s; e.dataTransfer.setData('text/x-scene', dragging); e.dataTransfer.effectAllowed = 'move'; } });
   document.addEventListener('dragover', (e) => {
     clear(); if (!dragging && e.target.closest?.('#ed')) return;
     e.preventDefault(); const t = dragging && e.target.closest?.(SPOTS);
@@ -682,6 +695,8 @@ ${probs.length ? fold('Recent problems', `<div class="scroll" tabindex="0"><div 
     moved();
   });
   document.addEventListener('dragend', () => { dragging = null; clear(); });
+
+  const SV = window.BWScriptView.create({ $, show, turnTo, typed, changed, past, isScript, marks, drawTop, drawTree, drawStat, drawPanel, closeList() { show.binder = false; $('#binder').hidden = true; drawTop(); }, get S() { return S; }, get view() { return view; }, get query() { return query; } });
 
   host.on(async (what, value) => {
     if (what === 'closing') host.closing(await save());

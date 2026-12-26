@@ -127,6 +127,47 @@
 #hits .bu-check{display:flex;align-items:baseline;margin:0}#hits .bu-check>input{align-self:flex-start;margin-top:2px}#hits .bu-check>span{overflow-wrap:anywhere}
 del{color:var(--bu-faint)}ins{text-decoration:none;font-weight:700}
 
+/* scripts */
+#tree .tp{padding-left:14px}
+/* the script's page: Courier, in the places the printed page has them */
+#sheet.script{max-width:60.5ch;font:var(--fs,17px)/1.25 "Courier Prime","Courier New",monospace;padding-top:8px}
+.script #ed{font:inherit}.script #ed .ProseMirror{min-height:60vh;white-space:pre-wrap;padding-bottom:30vh}
+.script #ed p{margin:1.25em 0 0;text-indent:0;position:relative}.script #ed p:first-child{margin-top:0}
+.script #ed :is(.l-scene,.l-act){margin-top:2.5em}
+.script :is(.l-scene,.l-act,.l-character,.l-transition){text-transform:uppercase}
+.script .l-act{text-align:center;color:var(--bu-muted)}
+.script #ed .l-character{padding-left:36.6%}.script #ed .l-paren{margin:0;padding:0 31% 0 26.6%}.script #ed .l-dialogue{margin:0;padding:0 25% 0 16.6%}
+.script .l-transition{text-align:right}.script .l-transition.in{text-align:left}
+.screen #ed .l-act{text-align:left;text-transform:none;font:600 15px/1.3 var(--book)} /* for the writer's eyes: it doesn't print */
+.script .l-paren::before,.stage .l-action::before{content:"("}.script .l-paren::after,.stage .l-action::after{content:")"}
+.stage .l-scene{text-align:center}.stage #ed .l-action{padding-left:25%}.stage #ed .l-character{padding-left:43.3%}.stage #ed .l-paren{padding:0 15% 0 35%}.stage #ed .l-dialogue{padding:0}
+.script .again::after{content:" (cont’d)";color:var(--bu-muted)}
+.script [data-ph]::before{content:attr(data-ph);color:var(--bu-faint);position:absolute;pointer-events:none;text-transform:none}
+.script .l-paren[data-ph]::before{content:"(" attr(data-ph)}
+.script .none:not(.now):is(.l-scene)::before{content:"No heading yet";color:var(--bu-faint);text-transform:none}
+.script .nt{color:var(--bu-muted)}
+.pb{display:flex;align-items:center;gap:14px;margin:1.5em 0 -.4em;color:var(--bu-muted);font:13px var(--bu-font);user-select:none}.pb::before{content:"";flex:1;border-top:1px dashed var(--bu-edge)}.script p .pb{margin:.7em 0 .5em}
+#stat .next{color:var(--bu-ink)}kbd{font:12px var(--bu-font);color:var(--bu-muted);border-bottom:1px solid var(--bu-edge);margin-inline-end:4px}
+.focus .pb{opacity:.5}
+.ic input[data-h]{font:700 14px/1.6 "Courier Prime","Courier New",monospace;text-transform:uppercase}.ic input[data-h]::placeholder{text-transform:none;font-weight:400}
+/* title page */
+#tpage{margin:auto;--w:min(560px,100cqi - 40px,100%);font:clamp(12px,2.6cqi,16px)/1.4 "Courier Prime","Courier New",monospace;text-align:center;display:flex;flex-direction:column;padding:26% 9% 9%;gap:1.2em}
+#tpage p{text-indent:0}#tpage input{border:0;border-bottom:1px dashed #0003;background:none;text-align:center;width:100%;padding:3px 0;color:#1b1b1b;border-radius:0}#tpage input::placeholder{color:#66625a;opacity:1}#tpage>input:first-child{text-transform:uppercase}#tpage :focus-visible{outline-color:#22252d}
+#tpage>div{margin-top:auto}#tpage>div input{text-align:left}
+/* export: 85 letters across and 66 lines down is a US Letter page */
+.pg.sc{margin:0;padding:0;columns:auto;font:calc(var(--w)/51)/1 "Courier Prime","Courier New",monospace;white-space:pre;--w:min(600px,var(--room))}
+.pg.sc :is(em,strong){font-size:inherit}.pg.long{height:auto;columns:auto;font-size:13px}#prev{gap:22px;outline-offset:6px}
+#kinds{margin:0 0 4px}
+/* a script's cover: card, three holes, brass in the top and bottom ones. --d is the size of a hole */
+.cover.stock{--d:14px;--brass:radial-gradient(circle closest-side,#f7dc94 0 25%,#d9ae4c 55%,#94691c 92%,#0000);--hole:radial-gradient(circle closest-side,#15100d 0 88%,#0000);aspect-ratio:8.5/11;border-radius:2px;
+  background:var(--brass) 5% 12%/var(--d) var(--d) no-repeat,var(--hole) 5% 50%/calc(var(--d)*.7) calc(var(--d)*.7) no-repeat,var(--brass) 5% 88%/var(--d) var(--d) no-repeat,var(--c);
+  box-shadow:2px 2px 0 -1px #fff,3px 3px 0 -1px #a9a595,5px 5px 0 -1px #fff,6px 6px 0 -1px #a9a595,0 14px 34px rgba(0,0,0,.35)}
+.shelf .cover.stock{--d:5px;box-shadow:1px 1px 0 #fff,2px 2px 0 #a9a595}
+.stock .label{background:none;width:78%;margin-left:8%;gap:10px;font-family:"Courier Prime","Courier New",monospace}
+.stock .label input{font:400 17px/1.4 "Courier Prime","Courier New",monospace;border-bottom:1px dashed #0004}.stock .label input:first-child{text-transform:uppercase}.stock .label input::placeholder{color:#4d483c}
+.stock .label::before{content:"written by";order:1;text-align:center;font-size:14px}.stock .label input+input{order:2;font-size:15px}
+.script :is(.l-paren,.l-action).none::after{content:none!important}#outline td{vertical-align:top}
+
 @container app (max-width:480px){#tools.note .sp{flex:0 0 100%}#tools.note .sp~.bu-btn3:nth-last-child(2){margin-inline-start:-8px}}
 
 /* smaller windows. What lies over the page is not see-through, in Glass too */
@@ -138,3 +179,4 @@ del{color:var(--bu-faint)}ins{text-decoration:none;font-weight:700}
 :is(#paper,#board,#outline,#export,#fr){padding-inline:18px}#tools.note{padding-inline:18px}
 .two{grid-template-columns:1fr}#outline :is(th,td):nth-child(2){display:none}
 #split{display:none}#beside{grid-area:1/1/-1/-1;position:absolute;inset:0;width:100%!important;z-index:3;border:0;background:var(--bu-float)}}
+@container app (max-width:760px){#stat .next{display:none}#sheet.script{font-size:min(var(--fs,17px),4cqi)}.script:not(.stage) #ed .l-dialogue{padding-right:12%}}

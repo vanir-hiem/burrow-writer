@@ -1,5 +1,17 @@
 # Changelog
 
+## New in 2.0.0:
+
+- Write screenplays and stage plays. Pick one under “What are you writing?” when you start something new. Your novels don't change
+- A script is one long page. Enter and Tab move you to the next kind of line, and the line at the bottom says what each will give you. Nothing is ever offered or filled in
+- Page breaks show where they will print. Long speeches split with (MORE) and (CONT’D)
+- A beat board with cards in rows by act, an outline with the length of each scene, and a title page
+- On the shelf a script looks like one: card covers and two brass fasteners
+- Notes between [[ and ]] stay in the script and never print
+- Exports: PDF, Final Draft and Fountain for screenplays; PDF, Word and Fountain for stage plays
+- Brings in Fountain and Final Draft files
+- Versions before 2.0 can't open scripts, and say so. They still open every novel
+
 ## New in 1.0.1:
 
 - Updating from inside the app no longer puts a new icon on your desktop. Only a first install adds one, so an icon you moved or deleted stays that way.

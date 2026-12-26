@@ -50,7 +50,7 @@ account, no analytics, and no sync.
 
 ## Build it yourself
 
-Needs [Node.js](https://nodejs.org) 20 or newer.
+Needs [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```
 npm install

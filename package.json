@@ -1,6 +1,6 @@
 {
   "name": "burrow-writer",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "description": "A free, open-source writing app for novels. Your books are ordinary files, it works offline, and there is no AI in it.",
   "main": "src/main.js",
   "files": [
@@ -11,7 +11,7 @@
     "test": "node --test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "author": "vanir-hiem",
   "license": "MIT",
@@ -21,6 +21,6 @@
     "nspell": "2.1.5"
   },
   "devDependencies": {
-    "electron": "33.4.11"
+    "electron": "45.8.2"
   }
 }

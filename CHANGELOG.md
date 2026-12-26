@@ -1,5 +1,9 @@
 # Changelog
 
+## New in 1.0.1:
+
+- Updating from inside the app no longer puts a new icon on your desktop. Only a first install adds one, so an icon you moved or deleted stays that way.
+
 ## New in 1.0.0:
 
 - Everything planned for novels is in, so this is 1.0

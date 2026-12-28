@@ -82,7 +82,7 @@ const checks = {
 
   async 'looks: shown while you pick, put back by Cancel, kept by Save, and still while you write'(open) {
     let a = await open({ skin: 'notebook' }); await sample(a); await a.size(1360, 860); const skin = () => a.js('document.documentElement.dataset.buSkin'), thread = () => a.js("document.documentElement.style.getPropertyValue('--bu-here-set')");
-    const settings = async () => { await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); }, pick = (id) => a.js(`document.querySelector('#s0 [value=${id}]').click()`), save = async () => { await press(a, 'Save settings'); await a.until("!document.querySelector('dialog')"); };
+    const settings = async () => { await a.click('[data-a=settings]'); await a.until("document.querySelector('#s0')"); }, pick = (id) => a.js(`(e=>{e.value='${id}';e.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('#s0'))`), save = async () => { await press(a, 'Save settings'); await a.until("!document.querySelector('dialog')"); };
     assert.equal(await skin(), 'notebook'); await settings(); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), false);
     await pick('midnight'); assert.equal(await skin(), 'midnight'); assert.equal(await a.js("document.querySelector('#lightdark').hidden"), true); await a.click('#s4 [aria-label=Pink]'); assert.equal(await thread(), '#ff4fd8'); await press(a, 'Cancel'); await wait(100); assert.equal(await skin(), 'notebook'); assert.equal(await thread(), '');
     // a button leans toward the pointer, but not while someone writes

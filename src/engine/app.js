@@ -562,7 +562,7 @@
       const r = await ask({
         ready(d) { // shows the look as you pick it; Cancel puts it back
           if (s.embedded) return;
-          const now = () => ({ skin: d.querySelector('[name=skin]:checked')?.value, theme: d.querySelector('[name=theme]').value, glassBack: d.querySelector('[name=glassBack]').value, glassClear: d.querySelector('[name=glassClear]').checked, colour: d.querySelector('[name=colour]').value, calm: d.querySelector('[name=calm]').checked, magnetic: d.querySelector('[name=magnetic]').checked });
+          const now = () => ({ skin: d.querySelector('[name=skin]').value, theme: d.querySelector('[name=theme]').value, glassBack: d.querySelector('[name=glassBack]').value, glassClear: d.querySelector('[name=glassClear]').checked, colour: d.querySelector('[name=colour]').value, calm: d.querySelector('[name=calm]').checked, magnetic: d.querySelector('[name=magnetic]').checked });
           const fit = (o) => { d.querySelector('#lightdark').hidden = !['notebook', 'paper'].includes(o.skin); d.querySelector('#behind').hidden = o.skin !== 'glass'; look(o); };
           fit(now()); d.addEventListener('change', (e) => { if (e.target.closest('#looking')) fit(now()); });
           for (const w of d.querySelectorAll('.bu-swatches')) w.addEventListener('click', (e) => {
@@ -572,7 +572,7 @@
           });
         },
         title: 'Settings', actions: [['ok', 'Save settings'], ['', 'Cancel']],
-        body: `${s.embedded ? '' : `<div id="looking"><p class="lb">Look</p><div id="s0" role="radiogroup" aria-label="Look">${skins.map(([k, t]) => `<label class="bu-check"><input type="radio" name="skin" value="${k}"${k === s.skin ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        body: `${s.embedded ? '' : `<div id="looking"><label class="bu-opt"><span>Look</span><select id="s0" name="skin" class="bu-field bu-pick">${skins.map(([k, t]) => `<option value="${k}"${k === s.skin ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
 <div id="lightdark">${pick('s1', 'Light or dark', 'theme', [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}</div>
 <div id="behind"><div class="bu-opt"><span>Behind the glass</span><span id="s5" class="bu-swatches" role="group" aria-label="Behind the glass">${Object.entries(backs).map(([k, n]) => `<button type="button" data-bu-glass="${k}" aria-label="${n}" title="${n}" aria-pressed="${k === back}"></button>`).join('')}</span><input type="hidden" name="glassBack" value="${back}"></div>
 ${onOff('glassClear', 'Clear glass', 'A lighter tint, so more of the colour shows')}</div>
